@@ -1,3 +1,4 @@
+import { PieceScreen } from './screens/Piece';
 import { keepStorage } from './backup';
 import { useEffect, useRef, useState } from 'react';
 import { Nav, Route } from './nav';
@@ -93,6 +94,7 @@ export default function App() {
       case 'tools': return <Tools />; case 'settings': return <Settings />; case 'session': return <Session />;
       case 'lesson': return <LessonView id={r.id} onExit={nav.back} />;
       case 'run': return <Run r={r} />;
+      case 'piece': return <PieceScreen />;
       case 'timed': return <Timed title={r.title} ex={r.ex} preset={r.preset} highKey={r.highKey} skillId={r.skillId} onExit={nav.back} />;
       case 'sandbox': return <Sandbox onExit={nav.back} />;
       case 'splace': return <SynthPlacement onExit={nav.back} />;

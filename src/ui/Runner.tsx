@@ -67,7 +67,8 @@ export function Runner(p: RunnerProps) {
   const finish = (ok: boolean, used: string = mode, x?: PerfExtra, given?: string[]) => {
     if (res) return;
     const ms = Math.max(0, performance.now() - R.current.t0);
-    const xp = record({ skillId: item.skillId, ex: item.ex, ctx: p.ctx, correct: ok, ms, input: used, hinted: hint, pp: x?.pp, rp: x?.rp, item: q.item, combo: p.combo });
+    // with play-along on (another hand, a loop, Wait for me) the pass is practice: it does not review the skill
+    const xp = record({ skillId: x?.along ? undefined : item.skillId, ex: item.ex, ctx: p.ctx, correct: ok, ms, input: used, hinted: hint, pp: x?.pp, rp: x?.rp, item: q.item, combo: p.combo });
     if (ok) sfx(isPerf ? 'win' : 'ok');
     if (ok) R.current.correct++;
     // a miss always sounds the right answer
@@ -117,7 +118,7 @@ export function Runner(p: RunnerProps) {
       {isPerf && (
         <>
           {!p.bare && !res && <InputSwitch noMic={!!(a as any).pads} />}
-          <Performer key={`p${i}-${tryN}`} a={a as any} q={q} mode={mode} scan={p.scan ?? (p.bare && p.ctx === 'lesson' ? 0 : undefined)} tempoOverride={p.tempoOverride} arcade={p.arcade} onFinish={(ok, x) => finish(ok, mode, x)} />
+          <Performer key={`p${i}-${tryN}`} a={a as any} q={q} mode={mode} scan={p.scan ?? (p.bare && p.ctx === 'lesson' ? 0 : undefined)} tempoOverride={p.tempoOverride} arcade={p.arcade} alongUI={!p.bare && p.ctx !== 'lesson' && p.ctx !== 'game' && p.ctx !== 'placement'} onFinish={(ok, x) => finish(ok, mode, x)} />
         </>
       )}
 

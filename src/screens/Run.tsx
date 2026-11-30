@@ -8,6 +8,8 @@ import { get, set, useS } from '../store';
 import { buildSession, SessionItem, gameXp, dayProgress } from '../sched';
 import { dayKey } from '../store';
 import { LessonView } from './Lesson';
+import { PiecePractice } from './Piece';
+import { pieceToday } from '../piece';
 import { GAMES } from '../games/games';
 import { SYNTH_GAME_NAME } from '../synthload';
 
@@ -87,6 +89,7 @@ function SessionRun({ more }: { more: () => void }) {
       {it.kind === 'review' && <><span className="chip accent" style={{ alignSelf: 'flex-start' }}>Review · {it.skill.title}</span><Runner key={i} items={[{ ex: it.skill.ex, preset: it.skill.preset, skillId: it.skill.id }]} count={it.n} ctx="session" onDone={next} /></>}
       {it.kind === 'reading' && <><span className="chip accent" style={{ alignSelf: 'flex-start' }}>Reading · {it.skill.title}</span><Runner key={i} items={[{ ex: it.skill.ex, preset: it.skill.preset, skillId: it.skill.id }]} count={1} ctx="session" onDone={next} /></>}
       {it.kind === 'ear' && <><span className="chip accent" style={{ alignSelf: 'flex-start' }}>Ear · {it.skill.title}</span><Runner key={i} items={[{ ex: it.skill.ex, preset: it.skill.preset, skillId: it.skill.id }]} count={it.n} ctx="session" onDone={next} /></>}
+      {it.kind === 'piece' && <><span className="chip accent" style={{ alignSelf: 'flex-start' }}>Your piece · {pieceToday(s)?.piece.title ?? ''}</span><PiecePractice key={i} embedded onDone={next} /></>}
       {it.kind === 'game' && <div className="col center" style={{ paddingTop: 16 }}><h1>Finish with a game?</h1><p className="muted">{it.why}</p><div className="row"><button className="btn grow" onClick={next}>No thanks</button><button className="btn primary grow" onClick={() => nav.go({ n: 'game', id: it.game })}>Play {GAMES.find((g) => g.id === it.game)?.name ?? SYNTH_GAME_NAME[it.game]}</button></div></div>}
     </main></>
   );
