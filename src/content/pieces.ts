@@ -1,10 +1,11 @@
 // Public-domain tunes, encoded for this project in its own text notation.
 import { mk, Passage } from '../passage';
-export interface Piece { id: string; title: string; by?: string; level: number; passage: Passage; source: string; license: string }
+/** `text` keeps the encoding the passage was built from, so the library check can see every token. */
+export interface Piece { id: string; title: string; by?: string; level: number; passage: Passage; source: string; license: string; text?: { rh: string; lh?: string } }
 const SRC = 'Encoded for Learning Music from the public-domain tune', LIC = 'Composition in the public domain; this encoding MIT';
 const T = 'Traditional';
 const pc = (id: string, title: string, by: string, level: number, key: string, time: [number, number], tempo: number, notes: string, bass?: string): Piece =>
-  ({ id, title, by, level, passage: mk(notes, { key, time, tempo, bass, title }), source: SRC, license: LIC });
+  ({ id, title, by, level, passage: mk(notes, { key, time, tempo, bass, title }), source: SRC, license: LIC, text: { rh: notes, lh: bass } });
 
 export const PIECES: Piece[] = [
   pc('mary', 'Mary Had a Little Lamb', T, 4, 'C', [4, 4], 84, 'E4 D4 C4 D4 E4 E4 E4/2 D4 D4 D4/2 E4 G4 G4/2 E4 D4 C4 D4 E4 E4 E4 E4 D4 D4 E4 D4 C4/4'),

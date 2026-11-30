@@ -9,6 +9,7 @@ import { playSeq, SeqEv, Timbre, click, playNote, now, earTimbre } from './audio
 import { genPhrase, genRhythm, LEVELS, patterns } from './gen';
 import { MARKINGS, MARK_SETS } from './content/markings';
 import { PIECES } from './content/pieces';
+import { pieceById } from './content/library';
 import { get } from './store';
 import type { LhStyle } from './gen';
 import { ACC_STYLES, STYLE_NAME, STYLE_HOW, styleFits, chordPlan, planFromHarm, planLevel, tuneNotes, transpose, accompany, earPhrases, EarPhrase } from './leadsheet';
@@ -326,7 +327,7 @@ def({
   gen(p, r) {
     const user = get().userPieces;
     const pool = PIECES.filter((x) => !p.level || x.level === p.level);
-    const pc_ = p.piece === 'random' ? pick(r, pool.length ? pool : PIECES) : PIECES.find((x) => x.id === p.piece) ?? PIECES[0];
+    const pc_ = p.piece === 'random' ? pick(r, pool.length ? pool : PIECES) : PIECES.find((x) => x.id === p.piece) ?? pieceById(p.piece) ?? PIECES[0];
     const up = user.find((u) => u.id === p.piece);
     const passage = up ? JSON.parse(up.xml) as Passage : pc_.passage;
     const shown = p.hands === 'rh' ? { ...passage, staves: [passage.staves[0]] } : passage;

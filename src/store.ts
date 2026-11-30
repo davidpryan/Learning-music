@@ -21,6 +21,8 @@ export interface State {
   profile: {
     xp: number; dailyGoalMin: 5 | 10 | 20; synthGoalMin: 5 | 10 | 20; streak: number; lastGoalDate: string; freezeWeek: string; badges: string[];
     mode: 'music' | 'synth'; latency: Record<string, number>; voiceRange: [number, number] | null; micGate: number; onboarded: boolean; settings: Settings;
+    /** Library pieces starred in Just play, by id. Optional: older saves have none. */
+    favPieces?: string[];
   };
   skills: Record<string, SkillState>;
   lessons: Record<string, { passedAt?: number; best: number }>;

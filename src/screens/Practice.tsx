@@ -1,11 +1,11 @@
 import { cardsDue } from './Reference';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { EX_LIST, ExDef, exParams } from '../exercises';
 import { useNav } from '../nav';
 import { set, useS } from '../store';
 import { modeTracks, TRACK_NAME } from '../content';
 import { Sheet, TopBar, Icon } from '../ui/common';
-import { parseMusicXml } from '../musicxml';
+import { ImportPiece } from '../ui/ImportPiece';
 
 const PERF = ['R1', 'R2', 'R3', 'R4', 'R5', 'R10', 'E6', 'S5', 'S6', 'S7', 'S10', 'S12', 'S15'];
 export function ParamForm({ ex, value, onChange }: { ex: ExDef; value: Record<string, any>; onChange: (v: Record<string, any>) => void }) {
@@ -29,18 +29,14 @@ export function ParamForm({ ex, value, onChange }: { ex: ExDef; value: Record<st
 }
 export function Practice() {
   const s = useS(), nav = useNav();
-  const [open, setOpen] = useState<ExDef | null>(null), [params, setParams] = useState<Record<string, any>>({}), [name, setName] = useState(''), [msg, setMsg] = useState('');
-  const file = useRef<HTMLInputElement>(null), synth = s.profile.mode === 'synth', TRACKS = modeTracks(s.profile.mode);
+  const [open, setOpen] = useState<ExDef | null>(null), [params, setParams] = useState<Record<string, any>>({}), [name, setName] = useState('');
+  const synth = s.profile.mode === 'synth', TRACKS = modeTracks(s.profile.mode);
   const pick = (ex: ExDef) => { setParams(exParams(ex.id)); setOpen(ex); setName(''); };
   const start = (kind: 'drill' | 'challenge' | 'timed') => {
     const ex = open!; setOpen(null);
     const perf = PERF.includes(ex.id);
     if (kind === 'timed') nav.go({ n: 'timed', title: ex.name, ex: ex.id, preset: params, highKey: 'timed:' + ex.id });
     else nav.go({ n: 'run', title: ex.name, sub: kind === 'challenge' ? 'Challenge: 20 questions' : 'Free practice', items: [{ ex: ex.id, preset: params }], count: kind === 'challenge' ? (perf ? 5 : 20) : perf ? 3 : 10, ctx: 'practice', highKey: kind === 'challenge' ? 'challenge:' + ex.id : undefined });
-  };
-  const importXml = async (f: File) => {
-    try { const p = parseMusicXml(await f.text()); const id = 'user-' + Date.now(); set((st) => { st.userPieces.push({ id, title: f.name.replace(/\.(musicxml|xml)$/i, ''), xml: JSON.stringify(p) }); }); setMsg(`Imported "${f.name}".`); }
-    catch (e: any) { setMsg(e.message || 'Could not read that file.'); }
   };
   return (
     <>
@@ -62,11 +58,7 @@ export function Practice() {
         {synth && <button className="card tap" onClick={() => nav.go({ n: 'sandbox' })}><Icon name="keys" /><span className="grow"><span className="small muted">Free play</span><br /><b>Open the synth</b></span><Icon name="playtri" size={14} /></button>}
         {!synth && <section>
           <div className="level-h">Your own pieces</div>
-          <p className="small muted">Import an uncompressed MusicXML file (.musicxml or .xml) to read it at tempo. It stays on this device.</p>
-          <input ref={file} type="file" accept=".musicxml,.xml,application/xml,text/xml" style={{ display: 'none' }} onChange={(e) => { const f = e.target.files?.[0]; if (f) importXml(f); e.target.value = ''; }} />
-          <button className="btn" onClick={() => file.current?.click()}>Import MusicXML</button>
-          {msg && <div className="small" role="status" style={{ marginTop: 6 }}>{msg}</div>}
-          {s.userPieces.map((u) => <div key={u.id} className="row card line" style={{ padding: 10, marginTop: 6 }}><b className="grow">{u.title}</b><button className="btn sm" onClick={() => nav.go({ n: 'run', title: u.title, sub: 'Your piece', items: [{ ex: 'R4', preset: { piece: u.id } }], count: 1, ctx: 'practice' })}>Play</button><button className="iconbtn" aria-label={`Delete ${u.title}`} onClick={() => set((st) => { st.userPieces = st.userPieces.filter((x) => x.id !== u.id); })}><Icon name="x" size={18} /></button></div>)}
+          <ImportPiece onPlay={(id, title) => nav.go({ n: 'run', title, sub: 'Your piece', items: [{ ex: 'R4', preset: { piece: id } }], count: 1, ctx: 'practice' })} />
         </section>}
       </main>
       {open && (
