@@ -1,20 +1,22 @@
 // The shared music model: a Passage feeds notation, audio and grading.
 import { Pitch, P, midi } from './music';
 
-export interface PNote { p: Pitch[]; d: number; rest?: boolean; tie?: boolean; sym?: string } // d in quarter-note beats
+/** d in quarter-note beats. `hidden` marks the unseen rest that fills out a pickup (anacrusis) bar: it keeps the timing but is not drawn. */
+export interface PNote { p: Pitch[]; d: number; rest?: boolean; tie?: boolean; sym?: string; hidden?: boolean }
 export interface StaffP { clef: 'treble' | 'bass' | 'percussion'; notes: PNote[] }
 export interface Passage { key: string; time: [number, number]; tempo: number; staves: StaffP[]; free?: boolean; title?: string; harm?: number[][] }
 
 export const barLen = (t: [number, number]) => (t[0] * 4) / t[1];
 
-/** Compact text notation: `C4 D4/2 r/1 [C4 E4 G4]/2 E4/1.5~ E4/0.5:Am`. Default length 1 beat; `|` is ignored. */
+/** Compact text notation: `C4 D4/2 r/1 [C4 E4 G4]/2 E4/1.5~ E4/0.5:Am`. Default length 1 beat; `|` is ignored. `x/3` is the hidden lead-in of a pickup bar. */
 export function parseNotes(text: string): PNote[] {
   const out: PNote[] = [];
-  const re = /(?:\[([^\]]+)\]|(r|[A-G](?:##|#|bb|b)?-?\d))(?:\/([\d.]+))?(~)?(?::(\S+))?/g;
+  const re = /(?:\[([^\]]+)\]|(r|x|[A-G](?:##|#|bb|b)?-?\d))(?:\/([\d.]+))?(~)?(?::(\S+))?/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text))) {
     const d = m[3] ? parseFloat(m[3]) : 1;
     if (m[2] === 'r') out.push({ p: [], d, rest: true });
+    else if (m[2] === 'x') out.push({ p: [], d, rest: true, hidden: true });
     else {
       const p = (m[1] ? m[1].trim().split(/\s+/) : [m[2]]).map(P).sort((a, b) => midi(a) - midi(b));
       out.push({ p, d, tie: !!m[4] || undefined, sym: m[5] });
@@ -56,5 +58,5 @@ export function measures(notes: PNote[], len: number): { n: PNote; i: number }[]
   return out;
 }
 export function describe(p: Passage): string {
-  return p.staves.map((st) => `${st.clef} staff: ` + st.notes.map((n) => (n.rest ? 'rest' : n.p.map((x) => 'CDEFGAB'[x.l] + (x.a > 0 ? ' sharp' : x.a < 0 ? ' flat' : '') + x.o).join(' and '))).join(', ')).join('. ');
+  return p.staves.map((st) => `${st.clef} staff: ` + st.notes.filter((n) => !n.hidden).map((n) => (n.rest ? 'rest' : n.p.map((x) => 'CDEFGAB'[x.l] + (x.a > 0 ? ' sharp' : x.a < 0 ? ' flat' : '') + x.o).join(' and '))).join(', ')).join('. ');
 }

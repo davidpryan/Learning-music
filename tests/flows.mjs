@@ -52,6 +52,10 @@ check('level 2 stays locked until level 1 skills are practised', await has('Lock
 // ---- a skill drill: 10 right answers makes the skill "practiced" ----
 await clickText('The staff and treble clef', '.node'); await clickText('Practise'); await sleep(300); await answerN(10);
 check('drill finishes with 10 of 10', await has('10 of 10 correct'), await text()); await clickText('Done');
+const sameDay = await page.evaluate(async () => (await import('/src/store.ts')).get().skills['1.3:0']?.status);
+check('one sitting alone does not make a skill practised', sameDay === 'learning', String(sameDay));
+await page.evaluate(async () => { const { set } = await import('/src/store.ts'); set((s) => { for (const k of Object.values(s.skills)) { k.recent.forEach((r) => (r.t -= 86400000)); delete k.day; } }); }); // a day passes
+await clickText('Learn', '.tabbar button'); await clickText('The staff and treble clef', '.node'); await clickText('Practise'); await sleep(300); await answerN(10); await clickText('Done');
 const st1 = await page.evaluate(async () => { const { get } = await import('/src/store.ts'); const s = get(); return { status: s.skills['1.3:0']?.status, xp: s.profile.xp, n: s.skills['1.3:0']?.recent.length }; });
 check('skill becomes practiced after 10 correct answers', st1.status === 'practiced' && st1.n >= 10, JSON.stringify(st1));
 // wrong answers are graded wrong and shown

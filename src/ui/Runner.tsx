@@ -63,17 +63,19 @@ export function Runner(p: RunnerProps) {
     if (i + 1 >= p.count) { if (!R.current.done) { R.current.done = true; p.onDone({ correct: R.current.correct, total: p.count }); } return; }
     setI(i + 1); setQ(makeQ(p.items[(i + 1) % p.items.length], i + 1, p.seedBase)); setRes(null); setHint(false); setTryN(0);
   };
-  const finish = (ok: boolean, used: string = mode, x?: PerfExtra) => {
+  const finish = (ok: boolean, used: string = mode, x?: PerfExtra, given?: string[]) => {
     if (res) return;
     const ms = Math.max(0, performance.now() - R.current.t0);
     const xp = record({ skillId: item.skillId, ex: item.ex, ctx: p.ctx, correct: ok, ms, input: used, hinted: hint, pp: x?.pp, rp: x?.rp, item: q.item, combo: p.combo });
     if (ok) sfx(isPerf ? 'win' : 'ok');
     if (ok) R.current.correct++;
     // a miss always sounds the right answer
-    if (!ok && a.kind === 'steps') { stopAll(); try { playSeq(a.steps.map((st, k) => ({ t: k * 0.55, d: 0.55, midis: st })), 60, settings.timbre, 0.25, false); } catch { /* no audio yet */ } }
+    let afterSec = 0;
+    if (q.after && !isPerf) { stopAll(); try { afterSec = Number(q.after(ok, given)) || 0; } catch { /* no audio yet */ } }
+    else if (!ok && a.kind === 'steps') { stopAll(); try { playSeq(a.steps.map((st, k) => ({ t: k * 0.55, d: 0.55, midis: st })), 60, settings.timbre, 0.25, false); } catch { /* no audio yet */ } }
     setRes({ ok, xp }); p.onAnswer?.(ok, q, x);
     if (p.auto) R.current.timer = setTimeout(next, isPerf ? 1800 : ok ? 650 : 1300);
-    else if (ok && !isPerf) R.current.timer = setTimeout(next, 800);
+    else if (ok && !isPerf) R.current.timer = setTimeout(next, 800 + Math.min(4, afterSec) * 1000);   // time to hear the resolution
   };
   const retry = () => { setRes(null); setTryN(tryN + 1); };
 
@@ -103,14 +105,14 @@ export function Runner(p: RunnerProps) {
         <>
           {!p.bare && <InputSwitch choice={hasAlt} />}
           {mode === 'choice' && a.alt
-            ? <SlotsArea key={`s${i}`} slots={a.alt} done={!!res} hint={hint} onFinish={(ok) => finish(ok, 'choice')} />
+            ? <SlotsArea key={`s${i}`} slots={a.alt} done={!!res} hint={hint} onFinish={(ok, g) => finish(ok, 'choice', undefined, g)} />
             : <StepsArea key={`k${i}`} q={q} a={a} mode={mode} done={!!res} ok={res?.ok} labels={hint || undefined} onFinish={finish} />}
         </>
       )}
       {a.kind === 'match' && <MatchArea key={`m${i}`} q={q} a={a} done={!!res} ok={res?.ok} hint={hint} onHint={() => setHint(true)} onFinish={(ok) => finish(ok, 'synth')} />}
       {a.kind === 'pattern' && <PatternArea key={`t${i}`} a={a} done={!!res} ok={res?.ok} onHint={() => setHint(true)} onFinish={(ok) => finish(ok, 'synth')} />}
       {a.kind === 'panel' && <PanelArea key={`n${i}`} a={a} done={!!res} ok={res?.ok} onFinish={(ok) => finish(ok, 'synth')} />}
-      {a.kind === 'slots' && <SlotsArea key={`s${i}`} slots={a.slots} done={!!res} hint={hint} onFinish={(ok) => finish(ok, 'choice')} />}
+      {a.kind === 'slots' && <SlotsArea key={`s${i}`} slots={a.slots} done={!!res} hint={hint} onFinish={(ok, g) => finish(ok, 'choice', undefined, g)} />}
       {isPerf && (
         <>
           {!p.bare && !res && <InputSwitch />}
@@ -181,9 +183,9 @@ function StepsArea({ q, a, mode, done, ok, labels, onFinish }: { q: Question; a:
   );
 }
 
-function SlotsArea({ slots, done, hint, onFinish }: { slots: Slot[]; done: boolean; hint: boolean; onFinish: (ok: boolean) => void }) {
+function SlotsArea({ slots, done, hint, onFinish }: { slots: Slot[]; done: boolean; hint: boolean; onFinish: (ok: boolean, given: string[]) => void }) {
   const [pick, setPick] = useState<(string | null)[]>(slots.map(() => null));
-  const check = (pk: (string | null)[]) => onFinish(pk.every((x, j) => x === slots[j].value));
+  const check = (pk: (string | null)[]) => onFinish(pk.every((x, j) => x === slots[j].value), pk.map((x) => x ?? ''));
   const choose = (si: number, c: string) => { if (done) return; const np = [...pick]; np[si] = c; setPick(np); if (slots.length === 1) check(np); };
   return (
     <div className="col">

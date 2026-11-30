@@ -3,7 +3,7 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Patch, PD, norm, denorm, fmt, isChoice, isStepped, mkPatch } from './dsp';
 import { spectrum, waveform, loudness } from './analysis';
-import { seqOf, gradeMatch, gradePanel, stepsToSeq } from './exercises';
+import { seqOf, gradeMatch, gradePanel, stepsToSeq, CtlMark } from './exercises';
 import * as live from './live';
 import type { Answer, Question, VizSpec } from '../exercises';
 import { Icon } from '../ui/common';
@@ -123,7 +123,7 @@ export function VizView({ v }: { v: VizSpec }) { return <Trace kind={v.kind} pat
 
 /** The match exercise: hear the target, hear yours, turn the controls, check. Up to two "not yet" hints before the answer is shown. */
 export function MatchArea({ q, a, done, ok, hint, onHint, onFinish }: { q: Question; a: Extract<Answer, { kind: 'match' }>; done: boolean; ok?: boolean; hint: boolean; onHint: () => void; onFinish: (ok: boolean) => void }) {
-  const [p, setP] = useState<Patch>(() => ({ ...a.start })), [playing, setPlaying] = useState<'mine' | 'target' | null>(null), [tries, setTries] = useState(0), [msg, setMsg] = useState('');
+  const [p, setP] = useState<Patch>(() => ({ ...a.start })), [playing, setPlaying] = useState<'mine' | 'target' | null>(null), [tries, setTries] = useState(0), [msg, setMsg] = useState(''), [marks, setMarks] = useState<Record<string, CtlMark>>({});
   const s = seqOf(a.seq), g = useMemo(() => (hint || tries > 0 || done ? gradeMatch(a, p) : null), [hint, tries, done, p, a]);
   useEffect(() => () => live.stop(), []);
   useEffect(() => { if (done) { live.stop(); setPlaying(null); } }, [done]);
@@ -133,20 +133,22 @@ export function MatchArea({ q, a, done, ok, hint, onHint, onFinish }: { q: Quest
     const r = gradeMatch(a, p);
     if (r.ok) { onFinish(true); return; }
     if (tries >= 2) { onFinish(false); return; }
-    onHint(); setTries(tries + 1);
+    onHint(); setTries(tries + 1); setMarks(r.marks);
     setMsg(a.checks ? `Not yet. ${r.say}.` : tries === 0 ? `Not yet. ${r.say}.` : `Not yet. ${r.say}: turn it ${isChoice(r.worst!) ? 'to another setting' : r.up ? 'up' : 'down'}.`);
   };
   const noun = a.example ? 'an example' : 'the target';
   return (
     <div className="col" data-q={q.item}>
-      {a.view !== 'none' && <Trace kind={a.view} patch={p} target={a.showTarget || (done && !a.checks) ? a.target : undefined} seq={a.seq} />}
+      {a.view !== 'none' && <Trace kind={a.view} patch={p} target={(a.showTarget && tries > 0) || (done && !a.checks) ? a.target : undefined} seq={a.seq} />}
       <div className="row" role="group" aria-label="Listen">
         <button className="tb-chip grow" aria-pressed={playing === 'target'} onClick={() => hear('target')}>Hear {noun}</button>
         <button className="tb-chip grow" aria-pressed={playing === 'mine'} onClick={() => hear('mine')}>Hear mine</button>
       </div>
       <Panel ctls={a.ctls} patch={p} onChange={change} marks={done && ok === false && !a.checks ? a.target : undefined} focus={!done && g && !g.ok ? g.worst : null} blind={!a.checks && !done} limit={a.limit} />
       {hint && !msg && !done && a.checks && g && !g.ok && <div className="feedback bad" role="status"><div className="txt"><span>Hint: {g.say.charAt(0).toLowerCase() + g.say.slice(1)}.</span></div></div>}
-      {msg && !done && <div className="feedback bad" role="status" aria-live="polite"><div className="txt"><span>{msg}</span></div></div>}
+      {msg && !done && <div className="feedback bad" role="status" aria-live="polite"><div className="txt"><span>{msg}</span>
+        {Object.keys(marks).length > 1 && <span className="ctl-marks">{a.ctls.map((id) => <span key={id} className={'chip ' + (marks[id] === 'right' ? 'ok' : marks[id] === 'close' ? 'accent' : '')}>{marks[id] === 'right' ? '✓' : marks[id] === 'close' ? '≈' : '✗'} {PD[id].label}</span>)}</span>}
+        {a.showTarget && tries === 1 && <span>The target's picture is now shown above.</span>}</div></div>}
       {!done && <button className="btn primary big" onClick={check}>{tries >= 2 ? 'Check (last try)' : 'Check my match'}</button>}
     </div>
   );

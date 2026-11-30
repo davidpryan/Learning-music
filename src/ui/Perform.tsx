@@ -6,7 +6,7 @@ import { Score } from '../notation';
 import { barLen, onsets, totalBeats } from '../passage';
 import { ac, click, playNote, stopAll, drum } from '../audio';
 import { onNote, onTap, emitTap } from '../input';
-import { gradePerform, gradeRhythm, tolMs, MARK_COLOR, Mark } from '../grade';
+import { gradePerform, gradeRhythm, tolMs, MARK_COLOR, Mark, windowsFor, judgeOffset, timingSummary } from '../grade';
 import { CFG } from '../config';
 import { tempoFor, reportTempo } from '../sched';
 import { useS, InputMode } from '../store';
@@ -25,6 +25,7 @@ export function Performer({ a, q, mode, onFinish, scan = CFG.scanSeconds, tempoO
   const startTempo = useMemo(() => tempoOverride || a.tempo || (tKey ? tempoFor(tKey, passage.tempo) : passage.tempo), []);
   const [tempo, setTempo] = useState(startTempo);
   const qMs = 60000 / tempo / unit, total = totalBeats(passage.staves[0].notes);
+  const qMsRef = useRef(qMs), unitRef = useRef(unit); qMsRef.current = qMs; unitRef.current = unit;
   const listenFirst = a.kind === 'rhythm' && !a.visual;
   const [phase, setPhase] = useState<'scan' | 'listen' | 'countin' | 'play' | 'result'>('scan');
   const [left, setLeft] = useState(listenFirst ? 0 : scan);
@@ -63,8 +64,9 @@ export function Performer({ a, q, mode, onFinish, scan = CFG.scanSeconds, tempoO
       if (e.source === 'mic' && modeRef.current !== 'mic') return;
       const t = e.t - r.startPerf - lat(e.source); if (t - r.lastTap < 70) return;
       r.lastTap = t; r.taps.push(t); setHit(true); setTimeout(() => setHit(false), 90);
-      const d = expRef.current.reduce((best, x) => (Math.abs(t - x) < Math.abs(best) ? t - x : best), 1e9), ad = Math.abs(d);
-      setJudge(ad <= CFG.perfectMs ? 'Perfect' : ad <= CFG.goodMs ? 'Good' : d < 0 ? 'Early' : 'Late');
+      const ex = expRef.current, ws = windowsFor(ex, tolMs(qMsRef.current * unitRef.current));
+      let k = 0; ex.forEach((x, i) => { if (Math.abs(t - x) < Math.abs(t - ex[k])) k = i; });
+      if (ex.length) setJudge(judgeOffset(t - ex[k], ws[k].tol));
     });
     const kd = (e: KeyboardEvent) => { if (a.kind !== 'rhythm' || !R.current.live || e.repeat) return; if (e.key === ' ' || e.key.length === 1) { e.preventDefault(); emitTap('screen'); } };
     window.addEventListener('keydown', kd);
@@ -107,16 +109,16 @@ export function Performer({ a, q, mode, onFinish, scan = CFG.scanSeconds, tempoO
       const os = onsets(passage), g = gradeRhythm(os.map((o) => o.t * qMs), r.taps.filter((t) => t > -0.6 * qMs), tol);
       pp = rp = g.pct; ok = g.pct >= CFG.phrasePass && g.extras <= Math.max(2, os.length * 0.25);
       os.forEach((o, i) => { colors[`${o.staff}:${o.i}`] = MARK_COLOR[g.marks[i]]; });
-      const dl = g.deltas.filter((d) => !Number.isNaN(d));
-      x.perfect = dl.filter((d) => Math.abs(d) <= CFG.perfectMs).length; x.good = dl.filter((d) => Math.abs(d) > CFG.perfectMs && Math.abs(d) <= CFG.goodMs).length; x.miss = os.length - x.perfect - x.good;
+      const ws = windowsFor(os.map((o) => o.t * qMs), tol), j = g.deltas.map((d, i) => (Number.isNaN(d) ? 'Miss' : judgeOffset(d, ws[i].tol)));
+      x.perfect = j.filter((v) => v === 'Perfect').length; x.good = j.filter((v) => v === 'Good').length; x.miss = os.length - x.perfect - x.good;
       const c = (m: Mark) => g.marks.filter((k) => k === m).length;
-      text = `${c('ok')} in time, ${c('early')} early, ${c('late')} late, ${c('miss')} missed${g.extras ? `, ${g.extras} extra tap${g.extras > 1 ? 's' : ''}` : ''}.`;
+      text = `${c('ok')} in time, ${c('early')} early, ${c('late')} late, ${c('miss')} missed${g.extras ? `, ${g.extras} extra tap${g.extras > 1 ? 's' : ''}` : ''}. ${timingSummary(g.deltas)?.text ?? ''}`.trim();
     } else {
       const os = onsets(expectP), exp = os.flatMap((o) => o.midis.map((m, j) => ({ t: o.t * qMs, midi: m, id: `${o.staff}:${o.i}:${j}` })));
       const g = gradePerform(exp, r.events.filter((e) => e.t > -0.6 * qMs), tol, qMs * unit, mode === 'mic' && st.voiceMode);
       pp = g.pitchPct; rp = g.rhythmPct; ok = pp >= CFG.phrasePass && rp >= CFG.phrasePass;
       if (expectP === passage) for (const [id, m] of Object.entries(g.marks)) { const k = id.split(':').slice(0, 2).join(':'), prev = Object.entries(MARK_COLOR).find(([, c]) => c === colors[k])?.[0] as Mark | undefined; if (!prev || RANK.indexOf(m) > RANK.indexOf(prev)) colors[k] = MARK_COLOR[m]; }
-      text = `${g.counts.ok} right and in time, ${g.counts.early + g.counts.late} mistimed, ${g.counts.wrong} wrong, ${g.counts.miss} missed${g.extras ? `, ${g.extras} extra` : ''}.`;
+      text = `${g.counts.ok} right and in time, ${g.counts.early} early, ${g.counts.late} late, ${g.counts.wrong} wrong, ${g.counts.miss} missed${g.extras ? `, ${g.extras} extra` : ''}. ${timingSummary(g.deltas)?.text ?? ''}`.trim();
     }
     if (tKey && !a.tempo && !tempoOverride && tempo === startTempo) reportTempo(tKey, passage.tempo, ok);
     x.pp = pp; x.rp = rp;
@@ -172,7 +174,7 @@ export function Performer({ a, q, mode, onFinish, scan = CFG.scanSeconds, tempoO
             {a.kind === 'rhythm' && <div className="card center"><div className="bigstat">{tempo}</div><div className="small muted">bpm</div></div>}
           </div>
           <div className="small">{result.text}</div>
-          <div className="small muted">On the score: green is right and in time, amber is mistimed, red is wrong, grey was missed.</div>
+          <div className="small muted mark-key" aria-label="Colour key: green right and in time, orange early, pink late, purple wrong note, grey missed"><span style={{ color: MARK_COLOR.ok }}>● in time</span> <span style={{ color: MARK_COLOR.early }}>● early</span> <span style={{ color: MARK_COLOR.late }}>● late</span>{a.kind === 'perform' && <> <span style={{ color: MARK_COLOR.wrong }}>● wrong note</span></>} <span style={{ color: MARK_COLOR.miss }}>● missed</span></div>
           <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => { stopAll(); playPassage(expectP, tempo * unit); }}><Icon name="playtri" size={14} />Hear how it goes</button>
         </div>
       )}

@@ -2,7 +2,7 @@
 import { EX, EX_LIST, ExDef, Question, Slot, MatchCheck } from '../exercises';
 import { Rng, pick, shuffle, rint } from '../music';
 import { Patch, SeqNote, PD, mkPatch, norm, denorm, fmt, isChoice, isStepped } from './dsp';
-import { features } from './analysis';
+import { features, distance } from './analysis';
 import { play, playSeries } from './live';
 import { QUIZ, QUIZ_AT, FLOW, SKINS, PANEL_SETS, RECIPES } from './bank';
 
@@ -179,15 +179,31 @@ export function gradePanel(a: { ctls: string[]; target: string; up: boolean; sta
 }
 
 // ---------- grading a match ----------
-export interface MatchResult { ok: boolean; score: number; worst: string | null; up: boolean; say: string }
-/** Compare the learner's settings with the target, control by control, in perceptual units. */
-export function gradeMatch(a: { target: Patch; ctls: string[]; tolK: number; checks?: MatchCheck[] }, mine: Patch): MatchResult {
-  if (a.checks) { const bad = a.checks.filter((c) => !c.test(mine)); return { ok: !bad.length, score: 1 - bad.length / a.checks.length, worst: null, up: false, say: bad[0]?.say ?? '' }; }
-  let worst: string | null = null, wr = 0, sum = 0, up = false;
+export type CtlMark = 'right' | 'close' | 'off';
+export interface MatchResult { ok: boolean; score: number; worst: string | null; up: boolean; say: string; marks: Record<string, CtlMark> }
+/**
+ * Would setting this control to the target change what you hear? A control with no effect on the sound (detune with
+ * oscillator 2 silent, a filter envelope with zero amount, a cutoff already above the oscillators) is not held against you.
+ */
+const WET = new Set(['dly', 'dtime', 'dfb', 'rev', 'rsize']);
+export function audibleGap(a: { target: Patch; seq?: string }, mine: Patch, id: string): boolean {
+  // Judged on the rendered sound. Only a change that makes no measurable difference counts as inaudible: the sound
+  // picture cannot hear slow effects such as detune beating, so anything measurable is still graded on the dial.
+  // The sound picture is taken dry (no echo or reverb), so those controls are always graded on the dial.
+  if (WET.has(id)) return true;
+  return distance(mine, { ...mine, [id]: a.target[id] }, seqOf(a.seq).n) > 5e-4;
+}
+/** Compare the learner's settings with the target, control by control, in perceptual units. `quick` skips the listening check (for live checks on every knob turn). */
+export function gradeMatch(a: { target: Patch; ctls: string[]; tolK: number; checks?: MatchCheck[]; seq?: string }, mine: Patch, quick = false): MatchResult {
+  if (a.checks) { const bad = a.checks.filter((c) => !c.test(mine)); return { ok: !bad.length, score: 1 - bad.length / a.checks.length, worst: null, up: false, say: bad[0]?.say ?? '', marks: {} }; }
+  let worst: string | null = null, wr = 0, sum = 0, up = false; const marks: Record<string, CtlMark> = {};
   for (const id of a.ctls) {
-    const tol = isChoice(id) ? 0.5 / (PD[id].max || 1) : isStepped(id) ? 0.5 / (PD[id].max - PD[id].min) : PD[id].tol * a.tolK, d = norm(id, mine[id]) - norm(id, a.target[id]), rel = Math.abs(d) / tol;
-    sum += Math.max(0, 1 - Math.abs(d) / (tol * 4)); if (rel > wr) { wr = rel; worst = id; up = d < 0; }
+    const tol = isChoice(id) ? 0.5 / (PD[id].max || 1) : isStepped(id) ? 0.5 / (PD[id].max - PD[id].min) : PD[id].tol * a.tolK, d = norm(id, mine[id]) - norm(id, a.target[id]);
+    let rel = Math.abs(d) / tol;
+    if (rel > 1 && !quick && !audibleGap(a, mine, id)) rel = 1;   // off on the dial, but you cannot hear the difference
+    marks[id] = rel <= 1 ? 'right' : rel <= 2.5 ? 'close' : 'off';
+    sum += rel <= 1 ? 1 : Math.max(0, 1 - Math.abs(d) / (tol * 4)); if (rel > wr) { wr = rel; worst = id; up = d < 0; }
   }
   const ok = wr <= 1;
-  return { ok, score: sum / a.ctls.length, worst: ok ? null : worst, up, say: worst && !ok ? `${name(worst, a.ctls)} is furthest off` : '' };
+  return { ok, score: sum / a.ctls.length, worst: ok ? null : worst, up, say: worst && !ok ? `${name(worst, a.ctls)} is furthest off` : '', marks };
 }

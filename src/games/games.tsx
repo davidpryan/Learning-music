@@ -59,8 +59,8 @@ const RUSH_MODES: Mode[] = [
 ];
 const DASH_MODES: Mode[] = [
   { name: 'Degrees', ex: 'E3', blurb: 'A cadence sets the key, then one note sounds. Name or play its scale degree. The key changes every 10 questions.', desc: ['Degrees 1, 3 and 5 in C', 'All seven degrees, three keys', 'Seven keys, with chromatic notes'], presets: [{ keys: ['C'], degs: [0, 2, 4] }, { keys: ['C', 'G', 'F'], degs: [0, 1, 2, 3, 4, 5, 6] }, { keys: ['C', 'G', 'D', 'F', 'Bb', 'Am', 'Em'], degs: [0, 1, 2, 3, 4, 5, 6], chrom: true }] },
-  { name: 'Intervals', ex: 'E4', blurb: 'Two notes sound. Name the interval.', desc: ['Rising: 2nd, 3rd, 4th, 5th, octave', 'Every interval, rising', 'Every interval, rising, falling or together'], presets: [{ ivs: ['M2', 'M3', 'P4', 'P5', 'P8'], mode: 'asc' }, { ivs: IV_ALL, mode: 'asc' }, { ivs: IV_ALL, mode: 'mix' }] },
-  { name: 'Chord colour', ex: 'E5', blurb: 'A chord sounds. Name its quality.', desc: ['Major or minor', 'All four triads', 'The five seventh chords'], presets: [{ quals: ['maj', 'min'] }, { quals: TRIADS }, { quals: SEVENTHS }] },
+  { name: 'Intervals', ex: 'E4', blurb: 'Two notes sound. Name the interval.', desc: ['Rising: 2nd, 3rd, 4th, 5th, octave', 'Every interval, rising', 'Every interval, rising, falling or together'], presets: [{ ivs: ['M2', 'M3', 'P4', 'P5', 'P8'], mode: 'asc', context: false }, { ivs: IV_ALL, mode: 'asc', context: false }, { ivs: IV_ALL, mode: 'mix', context: false }] },
+  { name: 'Chord colour', ex: 'E5', blurb: 'A chord sounds. Name its quality.', desc: ['Major or minor', 'All four triads', 'The five seventh chords'], presets: [{ quals: ['maj', 'min'], context: false }, { quals: TRIADS, context: false }, { quals: SEVENTHS }] },
   { name: 'Function', ex: 'E8', blurb: 'A cadence, then one chord. Give its Roman numeral.', desc: ['I, IV or V in C', 'I, ii, IV, V, vi in three keys', 'Any diatonic chord in five keys'], presets: [{ keys: ['C'], pool: ['I', 'IV', 'V'] }, { keys: ['C', 'G', 'F'], pool: ['I', 'ii', 'IV', 'V', 'vi'] }, { keys: MAJ5, pool: ['I', 'ii', 'iii', 'IV', 'V', 'vi'] }] },
 ];
 const RUSH_STARS: [number, number, number] = [100, 250, 450];

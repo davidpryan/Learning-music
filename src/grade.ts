@@ -15,14 +15,39 @@ export function matchStep(expected: number[], got: number[], octaveFree: boolean
 
 export type Mark = 'ok' | 'early' | 'late' | 'wrong' | 'miss';
 export interface RhythmResult { marks: Mark[]; pct: number; extras: number; deltas: number[] }
+/**
+ * Timing allowance for each expected note. The allowance follows the beat, but never more than 30% of the gap to the
+ * nearest neighbouring note, and the search window never more than half that gap: otherwise, at a slow tempo, a tap
+ * meant for one sixteenth could be counted against the next.
+ */
+export function windowsFor(times: number[], tol: number, minWin = 180): { tol: number; win: number }[] {
+  const sorted = [...new Set(times)].sort((a, b) => a - b);
+  return times.map((t) => {
+    const i = sorted.indexOf(t), gap = Math.min(i > 0 ? t - sorted[i - 1] : Infinity, i < sorted.length - 1 ? sorted[i + 1] - t : Infinity);
+    const tl = Math.max(CFG.timingMinMs * 0.6, Math.min(tol, 0.3 * gap));
+    return { tol: tl, win: Math.max(tl, Math.min(Math.max(tol * 2.5, minWin), 0.5 * gap)) };
+  });
+}
+/** One timing model for the whole app: the live label, the stars and the grade all use it. */
+export function judgeOffset(d: number, tol: number): 'Perfect' | 'Good' | 'Early' | 'Late' {
+  const ad = Math.abs(d);
+  return ad <= Math.min(tol, CFG.perfectMs) ? 'Perfect' : ad <= tol ? 'Good' : d < 0 ? 'Early' : 'Late';
+}
+/** "On average 32 ms early, spread 41 ms": the tendency behind the counts. Null when there is too little to say. */
+export function timingSummary(deltas: number[]): { mean: number; sd: number; text: string } | null {
+  const d = deltas.filter((x) => Number.isFinite(x)); if (d.length < 3) return null;
+  const mean = d.reduce((a, b) => a + b, 0) / d.length, sd = Math.sqrt(d.reduce((a, b) => a + (b - mean) ** 2, 0) / d.length);
+  const m = Math.round(Math.abs(mean)), lean = m < 10 ? 'right on the beat on average' : `on average ${m} ms ${mean < 0 ? 'early (rushing)' : 'late (dragging)'}`;
+  return { mean, sd, text: `You were ${lean}, spread ${Math.round(sd)} ms.` };
+}
 /** Match taps to expected onsets (both in ms from the start). */
 export function gradeRhythm(expected: number[], taps: number[], tol: number): RhythmResult {
   const used = new Set<number>(), marks: Mark[] = [], deltas: number[] = [];
-  const win = Math.max(tol * 2.5, 180);
-  for (const e of expected) {
+  const w = windowsFor(expected, tol);
+  for (const [k, e] of expected.entries()) {
     let best = -1, bd = Infinity;
     taps.forEach((t, i) => { const d = Math.abs(t - e); if (!used.has(i) && d < bd) { bd = d; best = i; } });
-    if (best >= 0 && bd <= win) { used.add(best); const d = taps[best] - e; deltas.push(d); marks.push(bd <= tol ? 'ok' : d < 0 ? 'early' : 'late'); }
+    if (best >= 0 && bd <= w[k].win) { used.add(best); const d = taps[best] - e; deltas.push(d); marks.push(bd <= w[k].tol ? 'ok' : d < 0 ? 'early' : 'late'); }
     else { marks.push('miss'); deltas.push(NaN); }
   }
   const ok = marks.filter((m) => m === 'ok').length;
@@ -31,28 +56,30 @@ export function gradeRhythm(expected: number[], taps: number[], tol: number): Rh
 
 export interface Exp { t: number; midi: number; id: string }
 export interface Played { t: number; midi: number }
-export interface PerformResult { marks: Record<string, Mark>; pitchPct: number; rhythmPct: number; extras: number; counts: Record<Mark, number> }
+export interface PerformResult { marks: Record<string, Mark>; pitchPct: number; rhythmPct: number; extras: number; counts: Record<Mark, number>; deltas: number[] }
 /** Compare a performance to the expected notes. Pitch and rhythm are scored separately. */
 export function gradePerform(expected: Exp[], played: Played[], tol: number, beatMs: number, octaveFree = false): PerformResult {
   const used = new Set<number>(), marks: Record<string, Mark> = {};
   const same = (a: number, b: number) => (octaveFree ? pc(a) === pc(b) : a === b);
-  const win = Math.max(tol * 2.5, beatMs * 0.45);
+  const w = windowsFor(expected.map((e) => e.t), tol, beatMs * 0.45), deltas: number[] = [];
   let right = 0, onTime = 0;
-  for (const e of expected) {
+  for (const [k, e] of expected.entries()) {
+    const { tol: tl, win } = w[k];
     let best = -1, bd = Infinity;
     played.forEach((p, i) => { const d = Math.abs(p.t - e.t); if (!used.has(i) && same(p.midi, e.midi) && d < bd) { bd = d; best = i; } });
     if (best >= 0 && bd <= win) {
-      used.add(best); right++;
-      if (bd <= tol) { onTime++; marks[e.id] = 'ok'; } else marks[e.id] = played[best].t < e.t ? 'early' : 'late';
+      used.add(best); right++; deltas.push(played[best].t - e.t);
+      if (bd <= tl) { onTime++; marks[e.id] = 'ok'; } else marks[e.id] = played[best].t < e.t ? 'early' : 'late';
       continue;
     }
     best = -1; bd = Infinity;
     played.forEach((p, i) => { const d = Math.abs(p.t - e.t); if (!used.has(i) && d < bd) { bd = d; best = i; } });
-    if (best >= 0 && bd <= tol) { used.add(best); onTime++; marks[e.id] = 'wrong'; } else marks[e.id] = 'miss';
+    if (best >= 0 && bd <= tl) { used.add(best); onTime++; marks[e.id] = 'wrong'; } else marks[e.id] = 'miss';
   }
   const extras = played.length - used.size, n = expected.length || 1;
   const counts = { ok: 0, early: 0, late: 0, wrong: 0, miss: 0 } as Record<Mark, number>;
   Object.values(marks).forEach((m) => counts[m]++);
-  return { marks, pitchPct: Math.max(0, right - extras) / n, rhythmPct: onTime / n, extras, counts };
+  return { marks, pitchPct: Math.max(0, right - extras) / n, rhythmPct: onTime / n, extras, counts, deltas };
 }
-export const MARK_COLOR: Record<Mark, string> = { ok: '#008562', early: '#BD6110', late: '#BD6110', wrong: '#6238AC', miss: '#6f6a72' };
+/** Early and late differ, so a habit of rushing or dragging shows on the score. */
+export const MARK_COLOR: Record<Mark, string> = { ok: '#008562', early: '#BD6110', late: '#B0306A', wrong: '#6238AC', miss: '#6f6a72' };

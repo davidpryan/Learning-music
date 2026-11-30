@@ -13,7 +13,7 @@ export function parseMusicXml(xml: string): Passage {
   const num = (el: Element | null, sel: string, d = 0) => { const t = el?.querySelector(sel)?.textContent; return t ? parseFloat(t) : d; };
   parts.slice(0, 2).forEach((part) => {
     const byStaff: Record<number, PNote[]> = {}; let div = 1;
-    part.querySelectorAll('measure').forEach((m) => {
+    part.querySelectorAll('measure').forEach((m, mi) => {
       const attr = m.querySelector('attributes');
       if (attr) {
         div = num(attr, 'divisions', div);
@@ -32,6 +32,11 @@ export function parseMusicXml(xml: string): Passage {
         if (n.querySelector('chord') && list.length) { const last = list[list.length - 1]; last.p = [...last.p, p].sort((a, b) => midi(a) - midi(b)); }
         else list.push({ p: [p], d, tie: tie || undefined });
       });
+      // A pickup (anacrusis) bar is shorter than a full bar: fill it out at the front with a hidden rest.
+      if (mi === 0) {
+        const full = (time[0] * 4) / time[1];
+        for (const list of Object.values(byStaff)) { const len = list.reduce((a, n) => a + n.d, 0); if (len > 0 && len < full - 1e-6) list.unshift({ p: [], d: full - len, rest: true, hidden: true }); }
+      }
     });
     Object.keys(byStaff).map(Number).sort().forEach((sn) => {
       const notes = byStaff[sn], sounding = notes.filter((n) => !n.rest), avg = sounding.reduce((a, n) => a + midi(n.p[0]), 0) / (sounding.length || 1);

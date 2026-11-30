@@ -1,4 +1,4 @@
-import { backupNow, backupAge } from '../backup';
+import { backupNow, backupAge, installed, storageKept } from '../backup';
 import { useEffect, useRef, useState } from 'react';
 import { useNav } from '../nav';
 import { get, set, useS, exportJson, importJson, resetAll } from '../store';
@@ -102,6 +102,7 @@ export function Settings() {
       </section>
       <section className="card line col"><h2>Your data</h2>
         <div className="small muted">Everything is stored only in this browser. Back up now and then, and to move to another device. You will get a reminder every two weeks. Status: {backupAge(s)}.</div>
+        <StorageStatus />
         <div className="small muted">Lost your progress and have no export? On the Learn tab, "Skip ahead" lets you start each track at the level you had reached.</div>
         <div className="row wrap"><button className="btn primary" onClick={async () => { const r = await backupNow(); setIo(exportJson()); setMsg(r === 'shared' ? 'Backup shared. Save it to Files or iCloud Drive to keep it.' : r === 'downloaded' ? 'Backup saved to your downloads.' : r === 'cancelled' ? 'Backup cancelled.' : 'Could not save a file. Copy the text below instead.'); }}>Back up now</button><button className="btn" onClick={doExport}>Export</button><button className="btn" onClick={() => file.current?.click()}>Import a file</button><button className="btn" disabled={!io.trim()} onClick={() => doImport(io)}>Import pasted text</button>
           <button className="btn" disabled={!io} onClick={() => navigator.clipboard?.writeText(io).then(() => setMsg('Copied.'), () => setMsg('Select the text and copy it by hand.'))}>Copy</button></div>
@@ -113,4 +114,12 @@ export function Settings() {
       <section className="small muted">Learning Music 1.0 · MIT licence · No account, no tracking. Microphone audio is analysed on this device and never recorded or sent anywhere. Piano samples from the FluidR3 GM soundfont (Frank Wen), via midi-js-soundfonts, CC BY 3.0.</section>
     </main></>
   );
+}
+
+/** Whether this device will keep your progress: installed to the Home Screen, and whether the browser promised to keep the data. */
+function StorageStatus() {
+  const [kept, setKept] = useState<boolean | null>(null);
+  useEffect(() => { storageKept().then(setKept); }, []);
+  const home = installed();
+  return <div className="small muted" role="status">{home ? 'Running from the Home Screen: the browser keeps this app\'s data.' : 'Running in a browser tab.'} {kept === true ? 'The browser has agreed to keep your progress.' : kept === false ? 'The browser may clear saved data when space runs low or after a long gap, so back up now and then.' : ''}</div>;
 }

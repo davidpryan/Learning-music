@@ -33,3 +33,16 @@ export async function backupNow(): Promise<'shared' | 'downloaded' | 'cancelled'
 }
 /** Ask the browser not to clear this site's data when the device runs low on space. Harmless where unsupported. */
 export function keepStorage() { try { (navigator as any).storage?.persist?.().catch?.(() => {}); } catch { /* not available */ } }
+/** Running from the Home Screen (or as an installed app) rather than in a browser tab. */
+export const installed = () => { try { return matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone === true; } catch { return false; } };
+/** Whether the browser has promised to keep this site's data. Null where it cannot say. */
+export async function storageKept(): Promise<boolean | null> { try { const s = (navigator as any).storage; return s?.persisted ? await s.persisted() : null; } catch { return null; } }
+/**
+ * Safari deletes a site's saved data after 7 days of use without a visit, unless the site is added to the Home Screen
+ * (which keeps its own data). So on iPhone and iPad, outside the Home Screen, suggest adding it.
+ */
+export function installAdvice(s: State, ios: boolean): string | null {
+  if (!ios || installed() || (s.counters.installSnooze ?? 0) > Date.now()) return null;
+  return 'Add this app to your Home Screen to keep your progress safe: in Safari tap Share, then "Add to Home Screen". Safari can delete saved data for sites in a tab after 7 days without a visit.';
+}
+export function snoozeInstall(days = 14) { set((s) => { s.counters.installSnooze = Date.now() + days * DAY; }); }

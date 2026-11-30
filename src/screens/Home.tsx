@@ -1,4 +1,5 @@
-import { backupDue, backupAge, backupNow, snoozeBackup } from '../backup';
+import { backupDue, backupAge, backupNow, snoozeBackup, installAdvice, snoozeInstall } from '../backup';
+import { isIOS } from '../audio';
 import { cardsDue } from './Reference';
 import { useNav } from '../nav';
 import { useS, dayKey, storageNote } from '../store';
@@ -56,6 +57,7 @@ export function Home() {
         {!synth && due2 > 0 && <button className="card tap" onClick={() => nav.go({ n: 'cards' })}><Icon name="star" /><span className="grow"><span className="small muted">Flash cards</span><br /><b>{due2} card{due2 > 1 ? 's' : ''} to review</b></span><Icon name="playtri" size={14} /></button>}
         {backupDue(s) && <div className="card line col" style={{ gap: 8 }} role="status"><div><b>Back up your progress</b><br /><span className="small muted">It is stored only on this device ({backupAge(s)}). Save a copy so a lost or reset phone does not lose it.</span></div>
           <div className="row"><button className="btn primary" onClick={() => { backupNow(); }}>Back up now</button><button className="btn ghost" onClick={() => snoozeBackup()}>Later</button></div></div>}
+        {installAdvice(s, isIOS()) && <div className="card line col" style={{ gap: 8 }} role="status"><div><b>Keep your progress safe</b><br /><span className="small muted">{installAdvice(s, isIOS())}</span></div><div className="row"><button className="btn ghost" onClick={() => snoozeInstall()}>Not now</button></div></div>}
         {storageNote() && <div className="feedback bad"><div className="txt"><span>{storageNote()}</span></div></div>}
       </main>
     </>

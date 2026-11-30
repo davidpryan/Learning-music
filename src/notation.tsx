@@ -1,6 +1,6 @@
 // Passage -> engraved SVG via VexFlow.
 import { useEffect, useRef, useState } from 'react';
-import { Renderer, Stave, StaveNote, Voice, Formatter, Accidental, Beam, StaveConnector, Dot, StaveTie, Annotation, Fraction } from 'vexflow/bravura';
+import { Renderer, Stave, StaveNote, GhostNote, Voice, Formatter, Accidental, Beam, StaveConnector, Dot, StaveTie, Annotation, Fraction } from 'vexflow/bravura';
 import { Passage, PNote, barLen, measures, describe } from './passage';
 import { key, vfKey, midi } from './music';
 
@@ -57,6 +57,8 @@ export function drawScore(el: HTMLElement, spec: ScoreSpec, scale = 1): Box[] {
         const notes = cells.map(({ n, i }) => {
           const [, dur, dots] = vfDur(n.d);
           const perc = st.clef === 'percussion';
+          // the unseen lead-in of a pickup bar: keeps its time, draws nothing
+          if (n.hidden) return { sn: new GhostNote({ duration: dur + (dots ? 'd' : '') }) as unknown as StaveNote, n };
           const sn = new StaveNote({
             clef: perc ? 'treble' : st.clef,
             keys: n.rest ? [st.clef === 'bass' ? 'd/3' : 'b/4'] : perc ? ['b/4'] : [...n.p].sort((a, b) => midi(a) - midi(b)).map(vfKey),
@@ -78,7 +80,7 @@ export function drawScore(el: HTMLElement, spec: ScoreSpec, scale = 1): Box[] {
           voice.draw(ctx, stave);
           beams.forEach((b) => b.setContext(ctx).draw());
           notes.forEach((x, j) => {
-            if (x.n.tie && notes[j + 1] && !notes[j + 1].n.rest)
+            if (x.n.tie && notes[j + 1] && !notes[j + 1].n.rest && !x.n.hidden)
               new StaveTie({ first_note: x.sn, last_note: notes[j + 1].sn, first_indices: [0], last_indices: [0] }).setContext(ctx).draw();
           });
         });

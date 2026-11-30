@@ -79,7 +79,7 @@ function KnobRush({ daily, seed, onExit }: GP) {
   const change = (id: string, v: number) => {
     if (!cur || R.current.lock) return; const np = { ...p, [id]: v }; setP(np);
     if (which === 'mine') live.setPatch(np); else { const sq = seqOf(cur.a.seq); live.play(np, sq.n, sq.loop); setWhich('mine'); }
-    if (gradeMatch(cur.a, np).ok) { R.current.lock = true; R.current.score++; setScore(R.current.score); setFlash(true); sfx('ok'); setTimeout(next, 450); }
+    if (gradeMatch(cur.a, np, true).ok) { R.current.lock = true; R.current.score++; setScore(R.current.score); setFlash(true); sfx('ok'); setTimeout(next, 450); }
   };
   const hear = (w: 'mine' | 'target') => { if (!cur) return; const sq = seqOf(cur.a.seq); live.play(w === 'mine' ? p : cur.a.target, sq.n, sq.loop); setWhich(w); };
   return (

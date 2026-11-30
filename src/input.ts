@@ -3,13 +3,22 @@ import { busyUntil, ac, setMicActive, resetAudio, isIOS } from './audio';
 import { CFG } from './config';
 
 export type Source = 'screen' | 'mic' | 'midi';
-export interface NoteEv { midi: number; t: number; source: Source; cents?: number }
+/** `vel` is the MIDI key velocity, 1 to 127, when the source reports one. */
+export interface NoteEv { midi: number; t: number; source: Source; cents?: number; vel?: number }
+export interface NoteOffEv { midi: number; t: number; source: Source }
+export interface ControlEv { cc: number; value: number; t: number }
 export interface TapEv { t: number; source: Source }
-const noteSubs = new Set<(e: NoteEv) => void>(), tapSubs = new Set<(e: TapEv) => void>();
+const noteSubs = new Set<(e: NoteEv) => void>(), tapSubs = new Set<(e: TapEv) => void>(), offSubs = new Set<(e: NoteOffEv) => void>(), ccSubs = new Set<(e: ControlEv) => void>();
+/** Key releases (so held lengths and legato can be graded) and controllers such as the sustain pedal (CC 64). */
+export const onNoteOff = (cb: (e: NoteOffEv) => void) => { offSubs.add(cb); return () => { offSubs.delete(cb); }; };
+export const onControl = (cb: (e: ControlEv) => void) => { ccSubs.add(cb); return () => { ccSubs.delete(cb); }; };
+export const emitNoteOff = (midi: number, source: Source, t = performance.now()) => offSubs.forEach((f) => f({ midi, t, source }));
+/** Keys held down right now on the MIDI keyboard. */
+export const midiHeld = new Set<number>();
 export const onNote = (cb: (e: NoteEv) => void) => { noteSubs.add(cb); return () => { noteSubs.delete(cb); }; };
 export const onTap = (cb: (e: TapEv) => void) => { tapSubs.add(cb); return () => { tapSubs.delete(cb); }; };
-export function emitNote(midi: number, source: Source, cents?: number, t = performance.now()) {
-  const e = { midi, t, source, cents }; noteSubs.forEach((f) => f(e)); tapSubs.forEach((f) => f({ t, source }));
+export function emitNote(midi: number, source: Source, cents?: number, t = performance.now(), vel?: number) {
+  const e = { midi, t, source, cents, vel }; noteSubs.forEach((f) => f(e)); tapSubs.forEach((f) => f({ t, source }));
 }
 export function emitTap(source: Source, t = performance.now()) { tapSubs.forEach((f) => f({ t, source })); }
 
@@ -19,7 +28,11 @@ const stateSubs = new Set<() => void>();
 export const onInputState = (cb: () => void) => { stateSubs.add(cb); return () => { stateSubs.delete(cb); }; };
 const bump = () => stateSubs.forEach((f) => f());
 export async function initMidi(): Promise<boolean> {
-  if (!midiState.supported) { midiState.error = 'This browser does not support Web MIDI.'; bump(); return false; }
+  if (!midiState.supported) {
+    // No browser on iPhone or iPad has Web MIDI (they all run on Safari's engine), so say what does work.
+    midiState.error = isIOS() ? 'iPhone and iPad browsers cannot use MIDI. To play from a MIDI keyboard, open this app in the free "MIDIWeb Browser" app from the App Store. The microphone and on-screen keys work here.' : 'This browser does not support Web MIDI. Chrome, Edge and Firefox on a computer or Android do.';
+    bump(); return false;
+  }
   try {
     const access: any = await (navigator as any).requestMIDIAccess();
     const wire = () => {
@@ -28,7 +41,11 @@ export async function initMidi(): Promise<boolean> {
         midiState.devices.push(inp.name || 'MIDI device');
         inp.onmidimessage = (m: any) => {
           const [st, note, vel] = m.data; const cmd = st & 0xf0;
-          if (cmd === 0x90 && vel > 0) emitNote(note, 'midi');
+          // the message's own time stamp is on the same clock as performance.now(), and more exact than the moment it is handled
+          const t = typeof m.timeStamp === 'number' && m.timeStamp > 0 ? m.timeStamp : performance.now();
+          if (cmd === 0x90 && vel > 0) { midiHeld.add(note); emitNote(note, 'midi', undefined, t, vel); }
+          else if (cmd === 0x80 || (cmd === 0x90 && vel === 0)) { midiHeld.delete(note); emitNoteOff(note, 'midi', t); }
+          else if (cmd === 0xb0) ccSubs.forEach((f) => f({ cc: note, value: vel, t }));
         };
       });
       bump();

@@ -288,3 +288,100 @@ describe('skip a section or a lesson', () => {
     store.resetAll();
   });
 });
+
+describe('one review per skill per day', () => {
+  it('a drill moves the due date once, a bad last answer does not reset a good day, and one sitting cannot reach Practised', async () => {
+    const store = await import('../src/store'); const sched = await import('../src/sched'); const { LESSONS } = await import('../src/content');
+    store.resetAll();
+    const l = LESSONS.find((x: any) => x.track === 'theory' && sched.skillsOf(x.id).length)!; sched.passLesson(l.id, 1);
+    const k = sched.skillsOf(l.id)[0];
+    for (let i = 0; i < 12; i++) sched.record({ skillId: k.id, ex: k.ex, ctx: 'drill', correct: true, ms: 1500, input: 'screen' });
+    const good = store.get().skills[k.id];
+    expect(good.day!.n).toBe(12); expect(good.card.reps).toBe(1);                       // one review, not twelve
+    expect(good.status).toBe('learning');                                             // all on one day: not yet Practised
+    const dueGood = new Date(good.card.due).getTime();
+    sched.record({ skillId: k.id, ex: k.ex, ctx: 'drill', correct: false, ms: 1500, input: 'screen' });
+    expect(new Date(store.get().skills[k.id].card.due).getTime()).toBe(dueGood);      // 12 of 13 right is still a good day
+    expect(sched.dayRating({ n: 10, again: 5, hard: 0, easy: 0 })).toBe(1);           // Again
+    expect(sched.dayRating({ n: 10, again: 3, hard: 0, easy: 0 })).toBe(2);           // Hard
+    expect(sched.dayRating({ n: 10, again: 1, hard: 0, easy: 2 })).toBe(3);           // Good
+    expect(sched.dayRating({ n: 10, again: 0, hard: 0, easy: 8 })).toBe(4);           // Easy
+    // answers spread over two days do reach Practised
+    store.set((s: any) => { s.skills[k.id].recent.forEach((r: any, i: number) => { if (i < 6) r.t -= 86400000; }); });
+    sched.record({ skillId: k.id, ex: k.ex, ctx: 'drill', correct: true, ms: 1500, input: 'screen' });
+    expect(store.get().skills[k.id].status).toBe('practiced');
+    // an existing Practised skill from an older save is not demoted by the new rule
+    store.set((s: any) => { const x = s.skills[k.id]; x.status = 'practiced'; x.recent.forEach((r: any) => (r.t = Date.now())); delete x.day; });
+    sched.record({ skillId: k.id, ex: k.ex, ctx: 'drill', correct: true, ms: 1500, input: 'screen' });
+    expect(store.get().skills[k.id].status).toBe('practiced');
+    store.resetAll();
+  });
+});
+
+describe('rhythm timing windows', () => {
+  it('at a slow tempo a tap cannot be credited to the neighbouring sixteenth, and labels agree with the grade', async () => {
+    const g = await import('../src/grade');
+    // 60 bpm: beat 1000 ms, sixteenths 250 ms apart. Beat-based tolerance would be 150 ms.
+    const exp = [0, 250, 500, 750], tol = g.tolMs(1000);
+    const w = g.windowsFor(exp, tol);
+    expect(w.every((x) => x.tol <= 75 && x.win <= 125)).toBe(true);
+    // the second sixteenth is skipped: its neighbour's tap must not be pulled onto it (which would cascade)
+    const r = g.gradeRhythm(exp, [0, 500, 750], tol);
+    expect(r.marks).toEqual(['ok', 'miss', 'ok', 'ok']);
+    // quarter notes keep the full beat-based allowance
+    expect(g.windowsFor([0, 1000, 2000], tol)[1].tol).toBe(tol);
+    // one model: a tap that grades late is never labelled Good
+    for (const d of [-200, -90, -40, 0, 40, 90, 200]) { const j = g.judgeOffset(d, 75); expect(j === 'Perfect' || j === 'Good').toBe(Math.abs(d) <= 75); }
+    expect(g.timingSummary([-30, -40, -20, -35])!.text).toMatch(/early/);
+  });
+});
+
+describe('synth matching is judged by ear', () => {
+  it('a control you cannot hear does not fail a match; one you can hear still does', async () => {
+    const dsp = await import('../src/synth/dsp'); const ex = await import('../src/synth/exercises');
+    const base = dsp.mkPatch({ cut: dsp.denorm('cut', 1) });
+    // oscillator 2 is silent, so its detune is inaudible
+    const silent = dsp.mkPatch({ o2lvl: 0, o2det: dsp.denorm('o2det', 0.2) });
+    const a = { target: silent, ctls: ['o2det', 'cut'], tolK: 1, seq: 'hold' };
+    const r = ex.gradeMatch(a, { ...silent, o2det: dsp.denorm('o2det', 0.9) });
+    expect(r.ok).toBe(true); expect(r.marks.o2det).toBe('right');
+    // the cutoff far from the target is heard and fails, with per-control marks
+    const t2 = dsp.mkPatch({ cut: dsp.denorm('cut', 0.4) });
+    const r2 = ex.gradeMatch({ target: t2, ctls: ['cut', 'res'], tolK: 1, seq: 'hold' }, { ...t2, cut: dsp.denorm('cut', 0.85) });
+    expect(r2.ok).toBe(false); expect(r2.worst).toBe('cut'); expect(r2.marks.cut).toBe('off'); expect(r2.marks.res).toBe('right');
+    expect(base.cut).toBeGreaterThan(0);
+  });
+});
+
+describe('pickup bars', () => {
+  it('pieces with a pickup start with a hidden lead-in that fills the first bar, and bar arithmetic still holds', async () => {
+    const { PIECES } = await import('../src/content/pieces'); const ps = await import('../src/passage');
+    const ids = ['saints', 'amazing', 'susanna', 'brahms', 'auld', 'birthday', 'wewish'];
+    for (const id of ids) {
+      const pc: any = (PIECES as any[]).find((x: any) => x.id === id); const pass = pc.passage ?? pc.p ?? pc;
+      const notes = pass.staves[0].notes, bar = ps.barLen(pass.time);
+      expect(notes[0].hidden).toBe(true);
+      expect(notes.slice(1).some((n: any) => n.hidden)).toBe(false);
+      expect(ps.totalBeats(notes) % bar).toBeCloseTo(0, 6);
+      expect(ps.describe(pass)).not.toMatch(/^treble staff: rest/);
+    }
+  });
+});
+
+describe('ear feedback goes home to the tonic', () => {
+  it('resolutions step to the nearest tonic, and interval and chord questions are asked in a key', async () => {
+    const ex = await import('../src/exercises'); const { mulberry } = await import('../src/music');
+    const maj = [0, 2, 4, 5, 7, 9, 11];
+    expect(ex.resolution(64, 60, maj)).toEqual([64, 62, 60]);          // 3 - 2 - 1
+    expect(ex.resolution(67, 60, maj)).toEqual([67, 69, 71, 72]);      // 5 - 6 - 7 - 8
+    expect(ex.resolution(60, 60, maj)).toEqual([60]);
+    expect(ex.resolution(66, 60, maj)).toEqual([66, 67, 69, 71, 72]);  // #4 to 5, then up
+    const r = mulberry(7);
+    for (let i = 0; i < 30; i++) {
+      const q = ex.EX.E4.gen(ex.exParams('E4'), r); expect(q.sub).toMatch(/after the cadence/); expect(q.explain).toMatch(/degrees/);
+      const q5 = ex.EX.E5.gen(ex.exParams('E5'), r); expect(q5.sub).toMatch(/after the cadence/);
+    }
+    // isolated stays available as the harder tier
+    expect(ex.EX.E4.gen(ex.exParams('E4', { context: false }), r).sub).toBeUndefined();
+  });
+});

@@ -54,6 +54,7 @@ for (let round = 0; round < 12; round++) {
   const total = await page.evaluate(() => +document.querySelector('.chip').textContent.split('/')[1]);
   for (let i = 0; i < total; i++) { await answer(true); await sleep(880); }
   await clickText('Done'); await sleep(200);
+  await page.evaluate(async () => { const { set } = await import('/src/store.ts'); set((s) => { for (const k of Object.values(s.skills)) { k.recent.forEach((r) => (r.t -= 86400000)); delete k.day; } }); }); // a day passes
 }
 const opened = await page.evaluate(async () => { const { lessonStatus } = await import('/src/sched.ts'); const { get } = await import('/src/store.ts'); const { LESSON_BY_ID } = await import('/src/content/index.ts'); return lessonStatus(get(), LESSON_BY_ID['2.1']); });
 check('practising opens the next level', !(await has('Theory level 2 is locked')) && opened === 'available', opened + ' · ' + await text()); await shot('06-home-unlocked');

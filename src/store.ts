@@ -10,7 +10,9 @@ export interface Settings {
   input: InputMode; timbre: Timbre; volume: number; metVolume: number; notationScale: number;
   nameSystem: 'letters' | 'solfege'; keyLabels: 'auto' | 'on' | 'off'; reducedMotion: boolean; theme: 'light' | 'dark'; voiceMode: boolean; showCursor: boolean; bigKeys: boolean; sfx: boolean; staffEntry?: boolean;
 }
-export interface SkillState { status: 'learning' | 'practiced' | 'mastered'; card: any; recent: { c: boolean; ms: number; t: number }[]; againRun: number; items: Record<string, number[]> }
+/** Today's answers for one skill. The spaced-repetition card gets ONE review per day, worked out from all of them. */
+export interface SkillDay { d: string; base: any; at: number; n: number; again: number; hard: number; easy: number }
+export interface SkillState { status: 'learning' | 'practiced' | 'mastered'; card: any; recent: { c: boolean; ms: number; t: number }[]; againRun: number; items: Record<string, number[]>; day?: SkillDay }
 export interface Attempt { t: number; skill: string; ex: string; ctx: string; c: boolean; ms: number; input: string; pp?: number; rp?: number }
 export interface State {
   v: number;

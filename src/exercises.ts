@@ -25,6 +25,8 @@ export type Answer =
 export interface Question {
   prompt: string; sub?: string; score?: ScoreSpec; viz?: VizSpec; kb?: number[]; play?: () => number;
   answer: Answer; item: string; explain: string; reveal?: ScoreSpec; kbRange?: [number, number];
+  /** Played once the question is answered: the right answer resolving to the tonic, and after a miss, your answer first for comparison. `given` = the choices picked. */
+  after?: (ok: boolean, given?: string[]) => number | void;
 }
 export interface ParamDef { key: string; label: string; type: 'multi' | 'select' | 'bool' | 'num'; options?: [string | number, string][]; min?: number; max?: number; step?: number }
 export interface ExDef { id: string; name: string; track: 'theory' | 'reading' | 'ear' | 'synth'; blurb: string; target: number; params: ParamDef[]; defaults: Record<string, any>; gen: (p: any, r: Rng) => Question }
@@ -46,6 +48,19 @@ function natural(r: Rng, clef: Clef, range: string): Pitch {
   return fromDi(rint(r, R[0] as number, R[1] as number));
 }
 const timbre = (_p?: any): Timbre => get().profile.settings.timbre;
+/**
+ * The way home from a note to the tonic, by scale step (as Functional Ear Trainer does): degrees 1 to 4 fall to the
+ * tonic below, 5 to 7 rise to the tonic above. A chromatic note first moves to its nearest scale tone.
+ */
+export function resolution(m: number, tonic: number, scaleSemis: number[]): number[] {
+  const rel = (((m - tonic) % 12) + 12) % 12, base = m - rel, out = [m];
+  let i = scaleSemis.indexOf(rel);
+  if (i < 0) { const up = scaleSemis.findIndex((x) => x > rel); i = rel >= 6 ? (up < 0 ? 7 : up) : Math.max(0, scaleSemis.filter((x) => x < rel).length - 1); out.push(i === 7 ? base + 12 : base + scaleSemis[i]); }
+  if (i <= 3) for (let j = i - 1; j >= 0; j--) out.push(base + scaleSemis[j]);
+  else { for (let j = i + 1; j < 7; j++) out.push(base + scaleSemis[j]); if (i < 7) out.push(base + 12); }
+  return out;
+}
+const line = (ms: number[], t0 = 0, step = 0.42): SeqEv[] => ms.map((m, i) => ({ t: t0 + i * step, d: i === ms.length - 1 ? 1.2 : step, midis: [m] }));
 const cadence = (k: Key): SeqEv[] => [0, 3, 4, 0].map((d, i) => ({ t: i, d: i === 3 ? 1.6 : 0.95, midis: voicing(diatonic(k, d)) }));
 const ROOTS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'], ROOTS_ACC = ['Db', 'Eb', 'F#', 'Ab', 'Bb'];
 const VAL_NAME: Record<string, string> = { 4: 'Whole', 3: 'Dotted half', 2: 'Half', 1.5: 'Dotted quarter', 1: 'Quarter', 0.5: 'Eighth', 0.25: 'Sixteenth' };
@@ -371,20 +386,42 @@ def({
       play: () => playSeq([...cad, ...ms.map((m, i) => ({ t: 5.5 + i * 1.1, d: 1, midis: [m] }))], 100, tb),
       answer: { kind: 'steps', steps: ms.map((m) => [m]), octaveFree: true, alt: picks.map((x, i) => ({ label: p.n > 1 ? `Note ${i + 1}` : 'Degree', choices: pool.map((y) => y.name), value: x.name })) },
       item: 'deg:' + picks[0].name, explain: picks.map((x) => x.name).join(', '),
+      after: (ok, given) => {
+        const last = ms[ms.length - 1], home = resolution(last, tonic, sc);
+        const yours = !ok && given?.length === 1 ? pool.find((y) => y.name === given[0]) : undefined;
+        const ev: SeqEv[] = yours ? [{ t: 0, d: 0.9, midis: [tonic + yours.semi + (last - tonic >= 12 ? 12 : 0)] }, ...line(home, 1.4)] : line(home);
+        return playSeq(ev, 100, tb);
+      },
     };
   },
 });
 def({
   id: 'E4', name: 'Interval identification by ear', track: 'ear', blurb: 'Two sounded notes: name the interval.', target: 10000,
-  params: [{ key: 'ivs', label: 'Intervals', type: 'multi', options: IV_OPTS.filter((x) => x[0] !== 'd5') }, { key: 'mode', label: 'Played', type: 'select', options: [['asc', 'Rising'], ['desc', 'Falling'], ['harm', 'Together'], ['mix', 'Any']] }, { key: 'fixed', label: 'Always start on C', type: 'bool' }],
-  defaults: { ivs: ['M2', 'M3', 'P4', 'P5', 'P8'], mode: 'asc', fixed: false },
+  params: [{ key: 'ivs', label: 'Intervals', type: 'multi', options: IV_OPTS.filter((x) => x[0] !== 'd5') }, { key: 'mode', label: 'Played', type: 'select', options: [['asc', 'Rising'], ['desc', 'Falling'], ['harm', 'Together'], ['mix', 'Any']] }, { key: 'context', label: 'In a key (a cadence first)', type: 'bool' }, { key: 'fixed', label: 'Always start on C', type: 'bool' }],
+  defaults: { ivs: ['M2', 'M3', 'P4', 'P5', 'P8'], mode: 'asc', fixed: false, context: true },
   gen(p, r) {
-    const iv = pick(r, p.ivs as string[]), semis = IVS[iv][1], mode = p.mode === 'mix' ? pick(r, ['asc', 'desc', 'harm']) : p.mode, root = p.fixed ? 60 : rint(r, 52, 67), tb = timbre(p);
-    const a = mode === 'desc' ? root + semis : root, b = mode === 'desc' ? root : root + semis;
+    const iv = pick(r, p.ivs as string[]), semis = IVS[iv][1], mode = p.mode === 'mix' ? pick(r, ['asc', 'desc', 'harm']) : p.mode, tb = timbre(p);
     const nm = (n: string) => (n === 'A4' ? 'Tritone' : ivLong(n));
+    // In a key: both notes are scale degrees, heard after a cadence, so the interval is learned as a pair of degrees.
+    const k = key(pick(r, ['C', 'G', 'F', 'D'])), sc = SCALES.major.iv.map((x) => x[1]), tonic = midi(k.tonic) > 65 ? midi(k.tonic) - 12 : midi(k.tonic);
+    const lows = sc.map((s, d) => ({ s, d })).filter(({ s }) => sc.includes((s + semis) % 12) && s + semis <= 19);
+    const inKey = !!p.context && !p.fixed && lows.length > 0, low = inKey ? pick(r, lows) : null;
+    const root = low ? tonic + low.s : p.fixed ? 60 : rint(r, 52, 67);
+    const a = mode === 'desc' ? root + semis : root, b = mode === 'desc' ? root : root + semis;
+    const degOf = (m: number) => degLabel(sc.indexOf((((m - tonic) % 12) + 12) % 12));
+    const notes = (x: number, y: number): SeqEv[] => (mode === 'harm' ? [{ t: 0, d: 2, midis: [x, y] }] : [{ t: 0, d: 1, midis: [x] }, { t: 1.1, d: 1.4, midis: [y] }]);
+    const shift = (evs: SeqEv[], by: number) => evs.map((ev) => ({ ...ev, t: ev.t + by }));
     return {
-      prompt: 'What interval do you hear?', play: () => playSeq(mode === 'harm' ? [{ t: 0, d: 2, midis: [a, b] }] : [{ t: 0, d: 1, midis: [a] }, { t: 1.1, d: 1.4, midis: [b] }], 80, tb),
-      answer: { kind: 'slots', slots: [{ label: 'Interval', choices: (p.ivs as string[]).map(nm), value: nm(iv) }] }, item: `eiv:${iv}:${mode}`, explain: `${nm(iv)} (${semis} semitone${semis === 1 ? '' : 's'})`,
+      prompt: 'What interval do you hear?', sub: inKey ? `${keyLabel(k.name)}, after the cadence` : undefined,
+      play: () => playSeq(inKey ? [...cadence(k), ...shift(notes(a, b), 5.5)] : notes(a, b), inKey ? 100 : 80, tb),
+      answer: { kind: 'slots', slots: [{ label: 'Interval', choices: (p.ivs as string[]).map(nm), value: nm(iv) }] }, item: `eiv:${iv}:${mode}`,
+      explain: `${nm(iv)} (${semis} semitone${semis === 1 ? '' : 's'})` + (inKey ? `: degrees ${degOf(a)} to ${degOf(b)}` : ''),
+      after: (ok, given) => {
+        if (ok) return;
+        const g = (p.ivs as string[]).find((x) => nm(x) === given?.[0]); if (!g) return;
+        const gs = IVS[g][1], ga = mode === 'desc' ? root + gs : root, gb = mode === 'desc' ? root : root + gs;
+        return playSeq([...notes(ga, gb), ...shift(notes(a, b), 3)], 80, tb);   // yours, then the right one
+      },
     };
   },
 });
@@ -393,13 +430,26 @@ def({
   params: [{ key: 'quals', label: 'Chord types', type: 'multi', options: QUAL_OPTS }, { key: 'invs', label: 'Inversions', type: 'multi', options: [[0, 'Root position'], [1, '1st inversion'], [2, '2nd inversion']] }, { key: 'broken', label: 'Play as broken chord', type: 'bool' }, { key: 'askInv', label: 'Ask for the inversion too', type: 'bool' }],
   defaults: { quals: ['maj', 'min'], invs: [0], broken: false, askInv: false },
   gen(p, r) {
-    const q = pick(r, p.quals as string[]), inv = Math.min(pick(r, p.invs as number[]), QUAL[q].iv.length - 1), root = rint(r, 52, 64), tb = timbre(p);
-    let ms = QUAL[q].iv.map((x) => root + x[1]); for (let i = 0; i < inv; i++) ms.push(ms.shift()! + 12);
+    const q = pick(r, p.quals as string[]), inv = Math.min(pick(r, p.invs as number[]), QUAL[q].iv.length - 1), tb = timbre(p);
+    // In a key: the chord is one the key really has (a major chord as I, IV or V; minor as ii, iii or vi; diminished as vii°; dominant 7th as V7), heard after a cadence.
+    const HOME: Record<string, number[]> = { maj: [0, 3, 4], min: [1, 2, 5], dim: [6], dom7: [4] };
+    const k = key(pick(r, ['C', 'G', 'F'])), sc = SCALES.major.iv.map((x) => x[1]), tonic = midi(k.tonic) > 65 ? midi(k.tonic) - 12 : midi(k.tonic);
+    const inKey = p.context !== false && !!HOME[q], deg = inKey ? pick(r, HOME[q]) : -1;
+    const root = inKey ? tonic + sc[deg] - (sc[deg] > 7 ? 12 : 0) : rint(r, 52, 64);
+    const build = (qq: string) => { const out = QUAL[qq].iv.map((x) => root + x[1]); for (let i = 0; i < Math.min(inv, out.length - 1); i++) out.push(out.shift()! + 12); return out; };
+    const ms = build(q);
     const slots: Slot[] = [{ label: 'Quality', choices: (p.quals as string[]).map((x) => QUAL[x].name), value: QUAL[q].name }];
     if (p.askInv) slots.push({ label: 'Inversion', choices: (p.invs as number[]).map((i) => INV[i]), value: INV[inv] });
+    const sound = (xs: number[], t0 = 0): SeqEv[] => p.broken ? [...xs.map((m, i) => ({ t: t0 + i * 0.5, d: 0.5, midis: [m] })), { t: t0 + xs.length * 0.5 + 0.2, d: 2, midis: xs }] : [{ t: t0, d: 2.4, midis: xs }];
     return {
-      prompt: 'What kind of chord is this?', play: () => playSeq(p.broken ? [...ms.map((m, i) => ({ t: i * 0.5, d: 0.5, midis: [m] })), { t: ms.length * 0.5 + 0.2, d: 2, midis: ms }] : [{ t: 0, d: 2.4, midis: ms }], 80, tb),
-      answer: { kind: 'slots', slots }, item: `eq:${q}:${inv}`, explain: QUAL[q].name + invText(inv),
+      prompt: 'What kind of chord is this?', sub: inKey ? `${keyLabel(k.name)}, after the cadence` : undefined,
+      play: () => playSeq(inKey ? [...cadence(k), ...sound(ms, 5.5)] : sound(ms), inKey ? 100 : 80, tb),
+      answer: { kind: 'slots', slots }, item: `eq:${q}:${inv}`, explain: QUAL[q].name + invText(inv) + (inKey ? ` (the ${['I', 'ii', 'iii', 'IV', 'V', 'vi', 'vii°'][deg]}${q === 'dom7' ? '7' : ''} chord of ${keyLabel(k.name)})` : ''),
+      after: (ok, given) => {
+        if (ok) return;
+        const g = (p.quals as string[]).find((x) => QUAL[x].name === given?.[0]); if (!g) return;
+        return playSeq([...sound(build(g)), ...sound(ms, p.broken ? 4.5 : 3)], 80, tb);   // yours, then the right one
+      },
     };
   },
 });
@@ -444,6 +494,7 @@ def({
       prompt: 'Play this melody back', sub: `${keyLabel(k.name)} · ${p.len} notes`, kbRange: kbFor(ms), play: () => playSeq([...cadence(k), ...ms.map((m, i) => ({ t: 5.5 + i * 0.9, d: 0.85, midis: [m] }))], 100, tb),
       answer: { kind: 'steps', steps: ms.map((m) => [m]), octaveFree: true, alt: names.map((n, i) => ({ label: `Note ${i + 1}`, choices: DEG.map((_, j) => degLabel(j)), value: n })) },
       item: `mel:${p.len}`, explain: names.join(', '), reveal: free(ms.map((m) => ({ p: [spellIn(m, k)], d: 1 })), 'treble', k.name),
+      after: () => { const t = midi(k.tonic) + tonicShift, sc2 = (k.minor ? SCALES.minor : SCALES.major).iv.map((x) => x[1]); return playSeq([...line(ms, 0, 0.55).map((ev) => ({ ...ev, d: 0.5 })), ...line(resolution(ms[ms.length - 1], t, sc2).slice(1), ms.length * 0.55 + 0.2)], 100, tb); },
     };
   },
 });
@@ -459,6 +510,11 @@ def({
     return {
       prompt: 'Which chord do you hear after the cadence?', sub: keyLabel(k.name), kbRange: [48, 72], play: () => playSeq([...cadence(k), { t: 5.5, d: 2.4, midis: chordVoice(c) }], 100, tb),
       answer: { kind: 'steps', steps: [chordTones({ ...c.root, o: 4 }, c.q).map(midi)], octaveFree: true, alt: [{ label: 'Numeral', choices: pool, value: rn }] }, item: `fn:${rn}`, explain: `${rn}: ${chordSym(c.root, c.q)}`,
+      after: (ok, given) => {
+        const g = !ok && given?.[0] ? map[given[0]] : undefined, tonicChord = chordVoice(map[k.minor ? 'i' : 'I']);
+        // yours (if you picked one), the right chord, then home to the tonic chord
+        return playSeq([...(g ? [{ t: 0, d: 1.4, midis: chordVoice(g) }] : []), { t: g ? 1.8 : 0, d: 1.4, midis: chordVoice(c) }, { t: g ? 3.4 : 1.6, d: 1.8, midis: tonicChord }], 90, tb);
+      },
     };
   },
 });

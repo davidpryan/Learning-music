@@ -1,5 +1,5 @@
 // Skills, mastery, spaced repetition (FSRS), the daily session, XP, streaks and badges.
-import { fsrs, createEmptyCard, Rating, generatorParameters } from 'ts-fsrs';
+import { fsrs, createEmptyCard, Rating, generatorParameters, Grade } from 'ts-fsrs';
 import { LESSONS, LESSON_BY_ID, Lesson, Track, modeTracks } from './content';
 import { BADGES } from './content/badges';
 import { EX } from './exercises';
@@ -47,7 +47,7 @@ export function lockReason(s: State, l: Lesson): string {
   const need = (l.needs ?? []).find((n) => !s.lessons[n]?.passedAt);
   if (need) return `Needs lesson ${need}, "${LESSON_BY_ID[need].title}".`;
   const g = gateFor(s, l.track);
-  return g && g.lesson.id === l.id ? `${l.track === 'synth' ? 'Unit' : 'Level'} ${l.level} opens when ${g.need} of the ${g.total} skills from the one before are at "Practiced" (${l.track === 'synth' ? '10 quick answers at 80%, or 3 matches with 2 right' : '10 answers at 80% or better'}). So far: ${g.ready}.` : `Practise the skills from the level before until 80% of them are at "Practiced".`;
+  return g && g.lesson.id === l.id ? `${l.track === 'synth' ? 'Unit' : 'Level'} ${l.level} opens when ${g.need} of the ${g.total} skills from the one before are at "Practiced" (${l.track === 'synth' ? '10 quick answers at 80%, or 3 matches with 2 right, over at least 2 days' : '10 answers at 80% or better, over at least 2 days'}). So far: ${g.ready}.` : `Practise the skills from the level before until ${Math.round(CFG.levelUnlockShare * 100)}% of them are at "Practiced".`;
 }
 /** When the next lesson in a track is held back only by the level rule: the skills still to practise, and how many are needed. */
 export function gateFor(s: State, t: Track): { lesson: Lesson; todo: Skill[]; ready: number; need: number; total: number } | null {
@@ -119,7 +119,7 @@ export function skipLessons(ids: string[]) {
       for (const k of skillsOf(l.id)) {
         const cur = s.skills[k.id];
         if (cur && cur.status !== 'learning') continue;
-        const recent = [...(cur?.recent ?? []).filter((r) => r.c), ...Array.from({ length: CFG.practicedN }, () => ({ c: true, ms: k.target || 3000, t: now }))].slice(-CFG.practicedN);
+        const recent = [...(cur?.recent ?? []).filter((r) => r.c), ...Array.from({ length: CFG.practicedN }, (_, j) => ({ c: true, ms: k.target || 3000, t: now - (j < CFG.practicedN / 2 ? DAY : 0) }))].slice(-CFG.practicedN);
         s.skills[k.id] = { status: 'practiced', card: cur?.card ?? createEmptyCard(new Date(now + (i++ % 7) * 86400000)), recent, againRun: 0, items: cur?.items ?? {} };
       }
     }
@@ -130,15 +130,40 @@ export function skipLessons(ids: string[]) {
 
 // ---------- recording attempts ----------
 export interface AttemptIn { skillId?: string; ex: string; ctx: string; correct: boolean; ms: number; input: string; hinted?: boolean; pp?: number; rp?: number; item?: string; combo?: number }
-function statusOf(k: SkillState, target: number, slow = false): SkillState['status'] {
+const DAY = 86400000;
+const daysIn = (rs: { t: number }[]) => new Set(rs.map((r) => new Date(r.t).toDateString())).size;
+/**
+ * Where a skill stands. Doing well in one sitting overstates what is kept a day later, so a promotion needs answers
+ * from more than one day: "practised" needs the skill's recent answers to cover at least 2 days, "mastered" over at least 7 days from
+ * the first to the last. These rules only hold back a promotion; a skill already at a level is not demoted by them.
+ */
+function statusOf(k: SkillState, target: number, slow = false, was: SkillState['status'] = 'learning'): SkillState['status'] {
   // A full match or a recipe takes minutes, not seconds: three good builds show the skill, six master it.
   const PN = slow ? 3 : CFG.practicedN, MN = slow ? 6 : CFG.masteredN;
   const n = k.recent.length, acc = (m: number) => k.recent.slice(-m).filter((r) => r.c).length / Math.min(m, n || 1);
   if (n >= MN && acc(MN) >= CFG.masteredAcc) {
-    const ms = k.recent.slice(-MN).map((r) => r.ms).sort((a, b) => a - b), med = ms[Math.floor(ms.length / 2)];
-    if (!target || med <= target) return 'mastered';
+    const last = k.recent.slice(-MN), ms = last.map((r) => r.ms).sort((a, b) => a - b), med = ms[Math.floor(ms.length / 2)];
+    const spread = was === 'mastered' || last[last.length - 1].t - last[0].t >= CFG.masteredSpanDays * DAY;
+    if ((!target || med <= target) && spread) return 'mastered';
   }
-  return n >= PN && acc(PN) >= (slow ? 0.66 : CFG.practicedAcc) ? 'practiced' : 'learning';
+  const ok = n >= PN && acc(PN) >= (slow ? 0.66 : CFG.practicedAcc);
+  if (!ok) return 'learning';
+  return was !== 'learning' || daysIn(k.recent) >= CFG.practicedDays ? 'practiced' : 'learning';
+}
+/** Turns a day's answers into one rating: mostly wrong = Again, shaky = Hard, solid = Good, solid and quick = Easy. */
+export function dayRating(d: { n: number; again: number; hard: number; easy: number }): Grade {
+  const right = d.n - d.again, acc = right / Math.max(1, d.n);
+  if (acc < 0.6) return Rating.Again;
+  if (acc < 0.8 || d.hard > right / 2) return Rating.Hard;
+  return acc >= 0.9 && d.easy >= right / 2 ? Rating.Easy : Rating.Good;
+}
+/** Apply one answer to a skill's card. The card is reviewed once per day: each answer re-derives that day's single review from the card as it stood before the day began. */
+export function reviewSkill(k: SkillState, rating: Rating, now = Date.now()) {
+  const d = dayKey(new Date(now));
+  if (!k.day || k.day.d !== d) k.day = { d, base: k.card, at: now, n: 0, again: 0, hard: 0, easy: 0 };
+  const day = k.day; day.n++;
+  if (rating === Rating.Again) day.again++; else if (rating === Rating.Hard) day.hard++; else if (rating === Rating.Easy) day.easy++;
+  try { k.card = F.next(revive(day.base), new Date(day.at), dayRating(day)).card; } catch { k.card = createEmptyCard(new Date(now)); }
 }
 function addXp(s: State, xp: number) {
   s.profile.xp += xp; const d = dayKey(); s.days[d] = s.days[d] ?? { min: 0, xp: 0, goal: false }; s.days[d].xp += xp;
@@ -153,10 +178,10 @@ export function record(a: AttemptIn): number {
     else if (a.correct) rating = a.hinted || (target && a.ms > 2 * target) ? Rating.Hard : target && a.ms < 0.5 * target ? Rating.Easy : Rating.Good;
     if (sk && s.skills[sk.id]) {
       const k = s.skills[sk.id];
-      try { k.card = F.next(revive(k.card), new Date(), rating).card; } catch { k.card = createEmptyCard(new Date()); }
+      reviewSkill(k, rating);
       k.recent.push({ c: a.correct, ms: a.ms, t: Date.now() }); if (k.recent.length > 20) k.recent.shift();
       k.againRun = a.correct ? 0 : k.againRun + 1;
-      const was = k.status; let now = statusOf(k, target, !!sk && sk.track === 'synth' && SLOW_EX.includes(sk.ex));
+      const was = k.status; let now = statusOf(k, target, !!sk && sk.track === 'synth' && SLOW_EX.includes(sk.ex), was);
       if (was === 'mastered' && k.againRun >= 2) now = 'practiced';
       else if (was === 'mastered' && now !== 'mastered' && k.againRun < 2) now = 'mastered';
       k.status = now;
