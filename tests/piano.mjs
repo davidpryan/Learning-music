@@ -41,6 +41,17 @@ const p2 = await browser.newPage(); await p2.setRequestInterception(true); p2.on
 await p2.goto(URL, { waitUntil: 'networkidle0' });
 const fb = await p2.evaluate(async () => { const audio = await import('/src/audio.ts'); await audio.loadPiano(); const c = audio.ac(); await c.resume(); const an = c.createAnalyser(); const g = c.createGain(); g.connect(an); audio.playNote(64, c.currentTime + 0.05, 0.4, 'piano', 0.7, false, g); await new Promise((r) => setTimeout(r, 200)); const b = new Float32Array(2048); an.getFloatTimeDomainData(b); return { state: audio.pianoState(), lv: Math.max(...b.map(Math.abs)) }; });
 check('with the files missing the synth piano still plays', fb.state !== 'sampled' && fb.lv > 0.05, JSON.stringify(fb));
+// the optional ear-exercise voices: each one sounds, and the setting is off unless turned on
+const ear = await page.evaluate(async () => {
+  const audio = await import('/src/audio.ts'), store = await import('/src/store.ts'); const c = audio.ac(); await c.resume(); const out = {};
+  for (const tb of audio.EAR_TIMBRES) {
+    const an = c.createAnalyser(), g = c.createGain(); g.connect(an); audio.playNote(60, c.currentTime + 0.03, 0.4, tb, 0.7, false, g);
+    await new Promise((r) => setTimeout(r, 220)); const b = new Float32Array(2048); an.getFloatTimeDomainData(b); out[tb] = +Math.max(...b.map(Math.abs)).toFixed(3);
+  }
+  return { out, off: !store.get().profile.settings.earVariety };
+});
+check('the extra ear voices (electric piano, pad, pluck) each sound', Object.values(ear.out).every((v) => v > 0.05), JSON.stringify(ear.out));
+check('varied ear sounds are off by default', ear.off);
 check('no page errors', errors.length === 0, errors.join(' | '));
 console.log(fails.length ? `\n${fails.length} FAILED: ${fails.join('; ')}` : '\nALL PASSED');
 await browser.close(); process.exit(fails.length ? 1 : 0);

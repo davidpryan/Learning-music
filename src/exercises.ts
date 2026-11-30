@@ -5,7 +5,7 @@ import {
 } from './music';
 import { Passage, PNote, onsets, parseNotes } from './passage';
 import type { ScoreSpec } from './notation';
-import { playSeq, SeqEv, Timbre, click, playNote, now } from './audio';
+import { playSeq, SeqEv, Timbre, click, playNote, now, earTimbre } from './audio';
 import { genPhrase, genRhythm, LEVELS, patterns } from './gen';
 import { MARKINGS, MARK_SETS } from './content/markings';
 import { PIECES } from './content/pieces';
@@ -57,7 +57,7 @@ function natural(r: Rng, clef: Clef, range: string): Pitch {
   if (typeof R[0] === 'string') return P(pick(r, R as string[]));
   return fromDi(rint(r, R[0] as number, R[1] as number));
 }
-const timbre = (_p?: any): Timbre => get().profile.settings.timbre;
+const timbre = (_p?: any): Timbre => earTimbre(get().profile.settings.timbre, !!get().profile.settings.earVariety);
 /**
  * The way home from a note to the tonic, by scale step (as Functional Ear Trainer does): degrees 1 to 4 fall to the
  * tonic below, 5 to 7 rise to the tonic above. A chromatic note first moves to its nearest scale tone.

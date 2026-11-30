@@ -57,7 +57,20 @@ export async function initMidi(): Promise<boolean> {
 
 // ---------- Microphone ----------
 export const micState = { on: false, error: '', note: null as number | null, cents: 0, level: 0, gate: 0.012 };
-let micStream: MediaStream | null = null, micTimer: any = null;
+let micStream: MediaStream | null = null, micTimer: any = null, bigAn: AnalyserNode | null = null;
+const onsetSubs = new Set<(t: number) => void>();
+/**
+ * Note onsets heard by the microphone (a sharp rise in energy below about 1 kHz, so the high metronome click is mostly
+ * ignored). Used by the chord check, which then looks at the sound just after the onset. `t` is on performance.now().
+ */
+export const onMicOnset = (cb: (t: number) => void) => { onsetSubs.add(cb); return () => { onsetSubs.delete(cb); }; };
+/** The most recent `ms` milliseconds from the microphone (at most 8192 samples, at least 256), or null when it is off. */
+export function micFrame(ms = 1000): { buf: Float32Array; sr: number } | null {
+  if (!bigAn || !micState.on) return null;
+  const sr = bigAn.context.sampleRate, n = Math.round((ms * sr) / 1000);
+  const all = new Float32Array(bigAn.fftSize); bigAn.getFloatTimeDomainData(all);
+  return { buf: all.subarray(Math.max(0, all.length - Math.max(256, Math.min(n, all.length)))), sr };
+}
 /** YIN-style pitch detection. Returns Hz or null. Exported for tests. */
 export function detectPitch(buf: Float32Array, sr: number, fmin = 70, fmax = 1200): number | null {
   const n = buf.length, half = Math.floor(n / 2);
@@ -82,14 +95,32 @@ export async function startMic(): Promise<boolean> {
     if (isIOS()) resetAudio();
     const c = ac(), src = c.createMediaStreamSource(micStream), an = c.createAnalyser();
     an.fftSize = 2048; src.connect(an);
-    const buf = new Float32Array(an.fftSize);
-    let cand = -1, candSince = 0, emitted = -1, lastRms = 0, lastTap = 0, quietSince = 0;
+    // for the chord check: a longer window of the raw signal, and a low-passed copy to find onsets in
+    bigAn = c.createAnalyser(); bigAn.fftSize = 8192; src.connect(bigAn);
+    const lp1 = c.createBiquadFilter(), lp2 = c.createBiquadFilter(), lowAn = c.createAnalyser();
+    lp1.type = lp2.type = 'lowpass'; lp1.frequency.value = lp2.frequency.value = 1000; lowAn.fftSize = 1024;
+    src.connect(lp1); lp1.connect(lp2); lp2.connect(lowAn);
+    const buf = new Float32Array(an.fftSize), lowBuf = new Float32Array(lowAn.fftSize), lowHist: number[] = [];
+    let cand = -1, candSince = 0, emitted = -1, lastRms = 0, lastTap = 0, quietSince = 0, lastOnset = 0, holdHist = 0;
     micTimer = setInterval(() => {
       if (c.state !== 'running') { c.resume().catch(() => {}); return; }
       an.getFloatTimeDomainData(buf);
       let s = 0; for (let i = 0; i < buf.length; i++) s += buf[i] * buf[i];
       const rms = Math.sqrt(s / buf.length), t = performance.now();
       micState.level = rms;
+      if (onsetSubs.size) {
+        lowAn.getFloatTimeDomainData(lowBuf);
+        let ls = 0; for (let i = 0; i < lowBuf.length; i++) ls += lowBuf[i] * lowBuf[i];
+        const lr = Math.sqrt(ls / lowBuf.length), before = lowHist.length ? Math.min(...lowHist) : 0;
+        if (holdHist > 0) holdHist--; else { lowHist.push(lr); if (lowHist.length > 4) lowHist.shift(); }
+        // the same stretch unfiltered: a metronome click is mostly above 1 kHz, a piano chord mostly below
+        let fs = 0; for (let i = buf.length - lowBuf.length; i < buf.length; i++) fs += buf[i] * buf[i];
+        const low = lr / Math.max(1e-9, Math.sqrt(fs / lowBuf.length));
+        if (c.currentTime >= busyUntil && lr > micState.gate * 1.5 && lr > before * 1.8 && low > 0.9 && t - lastOnset > 100) {
+          // an attack can straddle two readings: start the history again after it, so its second half is not a new onset
+          lastOnset = t; lowHist.length = 0; holdHist = 2; onsetSubs.forEach((f) => f(t - 25));
+        }
+      }
       if (c.currentTime < busyUntil) { cand = -1; emitted = -1; lastRms = rms; return; }
       // claps / taps: a sharp rise above the gate
       if (rms > micState.gate * 4 && rms > lastRms * 2.2 && t - lastTap > 120) { lastTap = t; emitTap('mic', t - 30); }
@@ -119,7 +150,7 @@ export async function startMic(): Promise<boolean> {
 export function stopMic() {
   if (micTimer) clearInterval(micTimer); micTimer = null;
   const was = micState.on || !!micStream;
-  micStream?.getTracks().forEach((t) => t.stop()); micStream = null; micState.on = false; micState.note = null; micState.level = 0;
+  micStream?.getTracks().forEach((t) => t.stop()); micStream = null; bigAn = null; micState.on = false; micState.note = null; micState.level = 0;
   setMicActive(false);
   if (was && isIOS()) resetAudio(); // back to the normal speaker route
   bump();

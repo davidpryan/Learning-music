@@ -5,7 +5,8 @@ import type { Answer, Question } from '../exercises';
 import { Score } from '../notation';
 import { barLen, onsets, totalBeats } from '../passage';
 import { ac, click, playNote, stopAll, drum } from '../audio';
-import { onNote, onTap, emitTap, emitNote } from '../input';
+import { onNote, onTap, emitTap, emitNote, onMicOnset, micFrame } from '../input';
+import { checkChord, groupOnsets, nearestGroup } from '../chord';
 import { gradePerform, gradeRhythm, tolMs, MARK_COLOR, Mark, windowsFor, judgeOffset, timingSummary, keptGoing } from '../grade';
 import { CFG } from '../config';
 import { tempoFor, reportTempo } from '../sched';
@@ -37,8 +38,12 @@ export function Performer({ a, q, mode, onFinish, scan = CFG.scanSeconds, tempoO
   const expRef = useRef<number[]>([]);
   const [stalled, setStalled] = useState(false);
   const [result, setResult] = useState<null | { ok: boolean; pp: number; rp: number; colors: Record<string, string>; text: string }>(null);
-  const R = useRef({ startPerf: 0, events: [] as { t: number; midi: number }[], taps: [] as number[], timers: [] as any[], live: false, lastTap: -1e9, tick: null as any });
+  const R = useRef({ startPerf: 0, events: [] as { t: number; midi: number }[], taps: [] as number[], timers: [] as any[], live: false, lastTap: -1e9, tick: null as any, chordDone: new Map<number, Set<number>>() });
   const lat = (src: string) => s.profile.latency[src] ?? 0;
+  // Chords by microphone: at each onset, check the notes the score expects (approximate; Keys and MIDI are exact).
+  const chordal = a.kind === 'perform' && (expectP.staves.length > 1 || onsets(expectP).some((o) => o.midis.length > 1));
+  const chordMic = chordal && mode === 'mic' && !(a.kind === 'perform' && a.pads);
+  const chordMicRef = useRef(chordMic); chordMicRef.current = chordMic;
   const modeRef = useRef(mode); modeRef.current = mode;
   const root = useRef<HTMLDivElement>(null);
   // The score lives in its own scrolling box. Following the cursor scrolls that box, never the page,
@@ -61,6 +66,7 @@ export function Performer({ a, q, mode, onFinish, scan = CFG.scanSeconds, tempoO
     const u1 = onNote((e) => {
       const r = R.current; if (!r.live || a.kind !== 'perform') return;
       if ((e.source === 'mic' && modeRef.current !== 'mic') || (e.source === 'screen' && modeRef.current !== 'screen')) return;
+      if (e.source === 'mic' && chordMicRef.current) return; // graded by the chord check below
       r.events.push({ t: e.t - r.startPerf - lat(e.source), midi: a.pads ? (e.midi < 60 ? 48 : 72) : e.midi });
     });
     const u2 = onTap((e) => {
@@ -77,7 +83,29 @@ export function Performer({ a, q, mode, onFinish, scan = CFG.scanSeconds, tempoO
       if (a.kind === 'perform' && a.pads) { const k = e.key.toLowerCase(); if ('asdfg'.includes(k)) { e.preventDefault(); emitNote(48, 'screen'); } else if ('hjkl;'.includes(k)) { e.preventDefault(); emitNote(72, 'screen'); } return; }
       if (a.kind !== 'rhythm') return; if (e.key === ' ' || e.key.length === 1) { e.preventDefault(); emitTap('screen'); } };
     window.addEventListener('keydown', kd);
-    return () => { u1(); u2(); window.removeEventListener('keydown', kd); };
+    // chord check: wait until about 150 ms of the chord has been heard (or the next onset), then look at that stretch
+    let pend: { at: number; timer: any } | null = null;
+    const snap = () => {
+      const r = R.current, p = pend; pend = null; if (!p || !r.live || !chordMicRef.current) return;
+      clearTimeout(p.timer);
+      // from just after the onset was noticed (its time is set a little earlier) up to now
+      const fr = micFrame(performance.now() - p.at - 25); if (!fr) return;
+      const q = qMsRef.current, t = p.at - r.startPerf - lat('mic');
+      const groups = groupOnsets(onsets(expectP).map((o) => ({ t: o.t * q, midis: o.midis })), 1), k = nearestGroup(groups, t); if (k < 0) return;
+      const exp = groups[k].midis;
+      // notes that may still be ringing: the chord before, and any backing part sounding now
+      const ignore = [...(groups[k - 1]?.midis ?? []), ...(a.backing ?? []).filter((ev) => ev.t * q <= t + 50 && (ev.t + ev.d) * q + 300 >= t).flatMap((ev) => ev.midis)].filter((m) => !exp.includes(m));
+      const res = checkChord(fr.buf, fr.sr, exp, { ignore });
+      const got = r.chordDone.get(k) ?? new Set<number>(); r.chordDone.set(k, got);
+      [...exp.filter((_, i) => res.present[i]), ...res.extras].forEach((m) => { if (!got.has(m)) { got.add(m); r.events.push({ t, midi: m }); } });
+    };
+    const u3 = onMicOnset((t) => {
+      if (!R.current.live || !chordMicRef.current) return;
+      if (pend && t - pend.at < 60) return; // a rolled or uneven chord: one onset
+      if (pend) snap();
+      pend = { at: t, timer: setTimeout(snap, 150) };
+    });
+    return () => { u1(); u2(); u3(); if (pend) clearTimeout(pend.timer); window.removeEventListener('keydown', kd); };
   }, []);
 
   async function begin() {
@@ -103,7 +131,7 @@ export function Performer({ a, q, mode, onFinish, scan = CFG.scanSeconds, tempoO
         onsets(passage).forEach((o) => playNote(79, startA + (o.t * qMs) / 1000, 0.2, 'piano', 0.85, true));
         setPhase('listen'); r.timers.push(setTimeout(() => go(false), lead + total * qMs + 350)); return;
       }
-      r.startPerf = performance.now() + lead; r.events = []; r.taps = []; r.lastTap = -1e9; r.live = true;
+      r.startPerf = performance.now() + lead; r.events = []; r.chordDone = new Map(); r.taps = []; r.lastTap = -1e9; r.live = true;
       setPhase('countin');
       r.timers.push(setTimeout(() => setPhase('play'), Math.max(0, lead - 120)));
       r.timers.push(setTimeout(finish, lead + total * qMs + 550));
@@ -131,6 +159,7 @@ export function Performer({ a, q, mode, onFinish, scan = CFG.scanSeconds, tempoO
       pp = g.pitchPct; rp = g.rhythmPct; ok = pp >= CFG.phrasePass && rp >= CFG.phrasePass;
       if (expectP === passage) for (const [id, m] of Object.entries(g.marks)) { const k = id.split(':').slice(0, 2).join(':'), prev = Object.entries(MARK_COLOR).find(([, c]) => c === colors[k])?.[0] as Mark | undefined; if (!prev || RANK.indexOf(m) > RANK.indexOf(prev)) colors[k] = MARK_COLOR[m]; }
       text = `${g.counts.ok} right and in time, ${g.counts.early} early, ${g.counts.late} late, ${g.counts.wrong} wrong, ${g.counts.miss} missed${g.extras ? `, ${g.extras} extra` : ''}. ${timingSummary(g.deltas)?.text ?? ''}`.trim();
+      if (chordMic) text += ' Chords were checked by microphone, which is approximate.';
     }
     {
       // keeping going: judged on the passage as written, against every key press or tap
@@ -148,7 +177,6 @@ export function Performer({ a, q, mode, onFinish, scan = CFG.scanSeconds, tempoO
   const live = phase === 'play' || phase === 'countin';
   // two staves on a short screen (a folded Duo, a phone in Safari): draw the music a little smaller so it fits above the keys
   const shortTall = passage.staves.length > 1 && phase !== 'result' && short;
-  const chordal = a.kind === 'perform' && (expectP.staves.length > 1 || onsets(expectP).some((o) => o.midis.length > 1));
   return (
     <div className="col" ref={root}>
       {showScore && <div className={phase === 'result' ? undefined : 'perf-score' + (passage.staves.length > 1 ? ' tall' : '')}><Score spec={{ passage, colors: phase === 'result' ? result?.colors : undefined }} hide={phase === 'play' && cursor != null && look ? (look === 2 ? [cursor - 1, cursor] : [cursor]) : undefined} cursor={phase === 'play' && st.showCursor ? cursor : null} scale={shortTall ? Math.min(st.notationScale, 0.78) : st.notationScale} /></div>}
@@ -182,7 +210,7 @@ export function Performer({ a, q, mode, onFinish, scan = CFG.scanSeconds, tempoO
           {a.kind === 'rhythm'
             ? (mode === 'mic' ? <MicBar /> : <button className={'tappad' + (hit ? ' hit' : '')} disabled={!live} onPointerDown={(e) => { e.preventDefault(); emitTap('screen'); }}>{live ? 'Tap here, or press any key' : 'You will tap here'}</button>)
             : a.pads ? <div className="pads" role="group" aria-label="Left hand and right hand pads"><button className="tappad" disabled={!live} onPointerDown={(e) => { e.preventDefault(); emitNote(48, 'screen'); }}>Left hand<br /><span className="small">lower line · keys A–G</span></button><button className="tappad" disabled={!live} onPointerDown={(e) => { e.preventDefault(); emitNote(72, 'screen'); }}>Right hand<br /><span className="small">upper line · keys H–L</span></button></div>
-            : mode === 'mic' ? <>{chordal && <div className="small" style={{ color: 'var(--bad)' }}>The microphone hears one note at a time. This passage has notes sounding together: use Keys or MIDI to be graded fairly.</div>}<MicBar /></>
+            : mode === 'mic' ? <>{chordMic && <div className="small muted">Chords are checked by microphone. This is approximate: Keys or MIDI are exact.</div>}<MicBar /></>
               : mode === 'midi' ? <MidiBar /> : <Keyboard lo={range[0]} hi={range[1]} />}
         </div>
       )}
