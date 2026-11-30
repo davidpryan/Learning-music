@@ -107,5 +107,5 @@ export function Figure({ fig }: { fig: Fig }) {
   }
   if ('circle' in fig) return <Circle />;
   if ('sound' in fig) { const p = mk(fig.sound, { tempo: fig.tempo ?? 96 }); return <div className="card row"><PlayBtn label="Play" onPlay={() => playPassage(p)} /><span className="grow bold">{fig.label}</span></div>; }
-  return <div className="card row"><PlayBtn label="Play" onPlay={() => { const t = now() + 0.05; for (let i = 0; i < 8; i++) click(t + (i * 60) / fig.click, i % 4 === 0); }} /><span className="grow bold">{fig.label} · {fig.click} bpm</span></div>;
+  return <div className="card row"><PlayBtn label="Play" onPlay={() => { const t = now() + 0.05; for (let i = 0; i < 8; i++) if (!fig.beats || fig.beats.includes((i % 4) + 1)) click(t + (i * 60) / fig.click, i % 4 === 0); }} /><span className="grow bold">{fig.label} · {fig.click} bpm</span></div>;
 }

@@ -4,6 +4,7 @@ import type { Timbre } from './audio';
 import { setVolumes } from './audio';
 import { setNameSystem } from './music';
 import { CFG } from './config';
+import type { PiecePlan } from './piece';
 
 export type InputMode = 'screen' | 'mic' | 'midi' | 'choice';
 export interface Settings {
@@ -23,6 +24,8 @@ export interface State {
     mode: 'music' | 'synth'; latency: Record<string, number>; voiceRange: [number, number] | null; micGate: number; onboarded: boolean; settings: Settings;
     /** Library pieces starred in Just play, by id. Optional: older saves have none. */
     favPieces?: string[];
+    /** "Your piece": the piece being learned section by section. Absent until one is chosen. */
+    piece?: PiecePlan;
   };
   skills: Record<string, SkillState>;
   lessons: Record<string, { passedAt?: number; best: number }>;

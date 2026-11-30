@@ -10,7 +10,7 @@ const CELLS_BASIC = ['q', 'ee', 'ssss', 'ess', 'sse'], CELLS_SYNC = ['re', 'ses'
 export const RHYTHM: Lesson[] = [
   // ---------------- Level 1: Feel the pulse ----------------
   L('RH.1', 'rhythm', 1, 'Find the beat', [
-    s('Almost all music has a beat: the steady pulse you would tap your foot to. It does not change when the notes get faster or slower; the notes are laid over it.', { click: 4, label: 'A steady beat' }),
+    s('Almost all music has a beat: the steady pulse you would tap your foot to. It does not change when the notes get faster or slower; the notes are laid over it.', { click: 80, label: 'A steady beat' }),
     s('Feel it before you read it. Listen to the music, find the pulse, and tap with it. Do not try to tap the melody; tap the beat underneath.', undefined, tr('R7', { feel: 'chords', bars: 4 })),
     s('Now harder: a melody with no click after the count-in. The beat is still there, inside the music. Keep tapping evenly even when the tune holds a long note.', undefined, tr('R7', { feel: 'melody', bars: 4 })),
   ], [u('R7', 'Tap the beat with chords', { feel: 'chords', bars: 4 }), u('R7', 'Tap the beat in a melody', { feel: 'melody', bars: 4 }), u('R7', 'The beat in 3/4', { feel: 'chords', bars: 4, time: '3/4' })]),
@@ -37,7 +37,7 @@ export const RHYTHM: Lesson[] = [
 
   // ---------------- Level 3: Inner pulse ----------------
   L('RH.6', 'rhythm', 3, 'Keep the beat yourself', [
-    s('A metronome on every beat can do the counting for you. Musicians build an inner pulse by thinning the click out: first on beats 2 and 4 only, then on beat 1, then a bar on and a bar off.', { click: 4, label: 'Clicks on 2 and 4' }),
+    s('A metronome on every beat can do the counting for you. Musicians build an inner pulse by thinning the click out: first on beats 2 and 4 only, then on beat 1, then a bar on and a bar off.', { click: 80, label: 'Clicks on 2 and 4', beats: [2, 4] }),
     s('Tap this with the click on beats 2 and 4 only after the count-in.', undefined, tr('R1', { level: 3, bars: 4, clicks: '24' })),
     s('Now every other bar is silent. Keep the beat going through the gaps; the silent bars are graded too.', undefined, tr('R1', { level: 3, bars: 4, clicks: 'gaps' })),
   ], [u('R1', 'Click on 2 and 4', { level: 3, bars: 4, clicks: '24' }), u('R1', 'Click on beat 1 only', { level: 3, bars: 4, clicks: '1' }), u('R1', 'Bars without a click', { level: 3, bars: 8, clicks: 'gaps' }), u('R7', 'The beat under off-beat chords', { feel: 'offbeat', bars: 8 })]),

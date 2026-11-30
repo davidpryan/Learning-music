@@ -1,7 +1,7 @@
 // Just play: library browse, filter, favourite, open, play at a tempo; import .mxl with a part picker.
 import puppeteer from 'puppeteer-core';
 import fs from 'node:fs';
-const URL = process.env.APP_URL || 'http://localhost:5174/';
+const URL = process.env.APP_URL || 'http://localhost:5173/';
 const shots = '/tmp/shots'; fs.mkdirSync(shots, { recursive: true });
 const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
 const fails = []; const check = (name, ok, extra = '') => { console.log((ok ? 'PASS ' : 'FAIL ') + name + (extra ? ' — ' + extra : '')); if (!ok) fails.push(name); };

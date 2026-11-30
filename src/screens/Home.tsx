@@ -8,6 +8,7 @@ import { modeTracks, TRACK_NAME } from '../content';
 import { CFG } from '../config';
 import { Icon, Bar, TopBar } from '../ui/common';
 import { dailyChallenge } from '../games/games';
+import { pieceToday } from '../piece';
 
 export function Home() {
   const s = useS(), nav = useNav();
@@ -18,6 +19,7 @@ export function Home() {
   const fresh = !Object.keys(s.lessons).length, freshSynth = synth && !Object.keys(s.lessons).some((id) => id.startsWith('S'));
   const gates = TRACKS.map((t) => ({ t, g: gateFor(s, t) })).filter((x) => x.g && x.g.todo.length);
   const due2 = cardsDue(s);
+  const pt = synth ? null : pieceToday(s);
   return (
     <>
       <TopBar title="Learning Music" sub={`${playerTitle(xp)} · level ${playerLevel(xp)}`} right={<>
@@ -52,6 +54,8 @@ export function Home() {
           <button className="card tap" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 2 }} onClick={() => nav.go({ n: 'session' })}><span className="bigstat">{synth ? Math.min(due, SYNTH_REVIEW_CAP) : due}</span><span className="small muted">{synth ? 'reviews today' : 'reviews due'}</span></button>
           <div className="card line" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}><span className="bigstat">{xp % CFG.xpPerLevel}<span className="small muted"> / {CFG.xpPerLevel} XP</span></span><Bar v={(xp % CFG.xpPerLevel) / CFG.xpPerLevel} /><span className="small muted">to level {playerLevel(xp) + 1}</span></div>
         </div>
+        {pt && <button className="card tap" onClick={() => nav.go({ n: 'piece' })}><Icon name="keys" /><span className="grow"><span className="small muted">Your piece: {pt.piece.title}</span><br /><b>{pt.whole ? 'The whole piece' : cap(pt.sec.label)} at {pt.plan.bpm} bpm</b></span><Icon name="playtri" size={14} /></button>}
+        {!synth && !pt && !fresh && <button className="card tap" onClick={() => nav.go({ n: 'piece' })}><Icon name="keys" /><span className="grow"><span className="small muted">Your piece</span><br /><b>Choose a piece to learn</b></span><Icon name="playtri" size={14} /></button>}
         {synth && <button className="card tap" onClick={() => nav.go({ n: 'sandbox' })}><Icon name="keys" /><span className="grow"><span className="small muted">Free play</span><br /><b>Open the synth</b></span><Icon name="playtri" size={14} /></button>}
         {dc && <button className="card tap" onClick={() => nav.go({ n: 'game', id: dc.id, daily: true })}><Icon name="star" /><span className="grow"><span className="small muted">Daily challenge{dcDone ? ' · done today' : ''}</span><br /><b>{dc.name}</b></span><Icon name="playtri" size={14} /></button>}
         {!synth && due2 > 0 && <button className="card tap" onClick={() => nav.go({ n: 'cards' })}><Icon name="star" /><span className="grow"><span className="small muted">Flash cards</span><br /><b>{due2} card{due2 > 1 ? 's' : ''} to review</b></span><Icon name="playtri" size={14} /></button>}
@@ -63,3 +67,4 @@ export function Home() {
     </>
   );
 }
+const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);

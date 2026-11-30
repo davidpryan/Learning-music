@@ -3,7 +3,7 @@ export type Fig =
   | { kb: string; play?: boolean }
   | { circle: true }
   | { sound: string; label: string; tempo?: number }
-  | { click: number; label: string }
+  | { click: number; label: string; beats?: number[] }
   | { patch: Record<string, number>; label: string; view?: 'wave' | 'spectrum' | 'env'; seq?: string; vs?: Record<string, number>; vsLabel?: string }
   | { panel: string[]; patch: Record<string, number>; label?: string; view?: 'wave' | 'spectrum' | 'env'; seq?: string; limit?: Record<string, number> }
   | { sounds: [string, Record<string, number>][]; view?: 'wave' | 'spectrum' | 'env'; seq?: string };

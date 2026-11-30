@@ -6,6 +6,7 @@ import { EX } from './exercises';
 import { CFG, TITLES } from './config';
 import { State, SkillState, get, set, dayKey, addDays, weekKey } from './store';
 import { loadSynth } from './synthload';
+import { pieceToday } from './piece';
 
 export interface Skill { id: string; lessonId: string; track: Track; level: number; title: string; ex: string; preset: Record<string, any>; target: number }
 export const SKILLS: Record<string, Skill> = {};
@@ -290,7 +291,7 @@ export function gameForSkill(s: State, k: Skill): string | null {
   return ready.find((g) => modesOk(g).some((m) => m.includes(k.ex))) ?? ready.find((g) => GAME_TRACK[g] === k.track) ?? null;
 }
 
-export type SessionItem = { kind: 'review'; skill: Skill; n: number } | { kind: 'lesson'; lesson: Lesson } | { kind: 'reading'; skill: Skill } | { kind: 'ear'; skill: Skill; n: number } | { kind: 'game'; game: string; why: string };
+export type SessionItem = { kind: 'review'; skill: Skill; n: number } | { kind: 'lesson'; lesson: Lesson } | { kind: 'reading'; skill: Skill } | { kind: 'ear'; skill: Skill; n: number } | { kind: 'game'; game: string; why: string } | { kind: 'piece' };
 const isPerform = (k: Skill) => PERFORM_EX.includes(k.ex);
 export function buildSession(s: State): SessionItem[] {
   const out: SessionItem[] = [], due = dueSkills(s);
@@ -311,6 +312,8 @@ export function buildSession(s: State): SessionItem[] {
   const reading = Object.values(SKILLS).filter((k) => k.track === 'reading' && TRACKS.includes('reading') && s.skills[k.id] && isPerform(k)).sort((a, b) => b.level - a.level);
   const rhythm = reading.find((k) => k.ex === 'R1'), one = reading.find((k) => k.ex === 'R2'), hard = reading.find((k) => k.ex !== 'R1');
   [rhythm, one, hard].forEach((k) => { if (k) out.push({ kind: 'reading', skill: k }); });
+  // 3b. the piece you are learning, when you have chosen one (music mode only)
+  if (TRACKS.includes('reading') && pieceToday(s)) out.push({ kind: 'piece' });
   // 4. one ear set on the newest ear skill
   const ear = Object.values(SKILLS).filter((k) => k.track === 'ear' && TRACKS.includes('ear') && s.skills[k.id] && !isPerform(k));
   if (ear.length) out.push({ kind: 'ear', skill: ear[ear.length - 1], n: CFG.earSetSize });
