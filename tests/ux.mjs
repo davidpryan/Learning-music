@@ -32,7 +32,7 @@ for (let i = 0; i < 12; i++) { await answer(i < 6); await sleep(i < 6 ? 800 : 14
 check('placement quiz places out of theory levels 1 to 3', await has('levels 1 to 3 are marked as passed'), await text());
 await clickText('Start learning');
 const placed = await page.evaluate(async () => { const { get } = await import('/src/store.ts'); return { n: Object.keys(get().lessons).length, xp: get().profile.xp }; });
-check('placed lessons are passed without XP', placed.n === 23 && placed.xp < 400, JSON.stringify(placed));
+check('placed lessons are passed without XP', placed.n === 26 && placed.xp < 400, JSON.stringify(placed));
 await shot('02-home-placed');
 // ---- fresh profile for the rest ----
 await page.evaluate(async () => { const st = await import('/src/store.ts'); st.resetAll(); st.set((s) => { s.profile.onboarded = true; }); }); await sleep(200);
@@ -44,9 +44,9 @@ await clickText('Learn', '.tabbar button'); await clickText('Beat, tempo and the
 check('a locked lesson says exactly what is needed and offers a drill', await has('So far: 0') && await has('Practise toward the unlock'), await text()); await shot('05-lock-sheet');
 await clickText('Practise toward the unlock'); await sleep(300); check('the unlock drill starts', await has('1 / '), await text());
 // phone/browser Back steps back inside the app
-await page.goBack(); await sleep(400); check('the Back button returns to the previous screen instead of leaving', await has('72 lessons'), await text());
+await page.goBack(); await sleep(400); check('the Back button returns to the previous screen instead of leaving', await has('lessons in four tracks'), await text());
 await clickText('Practice', '.tabbar button'); await clickText('Note identification', '.node'); await clickText('Start', '.sheet .btn.primary'); await sleep(200);
-await clickText('', '.topbar .iconbtn'); await sleep(450); check('the in-app back arrow still works', await has('All 27 exercises'), await text());
+await clickText('', '.topbar .iconbtn'); await sleep(450); check('the in-app back arrow still works', await has('All 32 exercises'), await text());
 // practise every level-1 theory skill to "practiced" through real answers, then the level opens
 await clickText('Home', '.tabbar button'); 
 for (let round = 0; round < 12; round++) {

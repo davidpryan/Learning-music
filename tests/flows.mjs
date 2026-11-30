@@ -68,15 +68,15 @@ await clickText('Progression building', '.node'); await clickText('Start', '.she
 // ---- reading at tempo, performed in time ----
 await clickText('One-hand phrase', '.node'); await clickText('Start', '.sheet .btn.primary'); await sleep(300);
 let w = await answer(true); await sleep(w);
-const pr = await page.evaluate(() => [...document.querySelectorAll('.bigstat')].map((x) => x.textContent));
+const pr = await page.evaluate(() => [...document.querySelectorAll('.card:not(.kept) > .bigstat')].map((x) => x.textContent));
 check('a phrase played in time passes with pitch and rhythm scored', await has('Passed') && pr[0] === '100%' && parseInt(pr[1]) >= 80, pr.join(' / ')); await back();
 await clickText('Two-hand phrase', '.node'); await clickText('Start', '.sheet .btn.primary'); await sleep(300); w = await answer(true); await sleep(w);
-const pr2 = await page.evaluate(() => [...document.querySelectorAll('.bigstat')].map((x) => x.textContent));
+const pr2 = await page.evaluate(() => [...document.querySelectorAll('.card:not(.kept) > .bigstat')].map((x) => x.textContent));
 check('a two-hand phrase is graded', await has('Passed') && pr2[0] === '100%', pr2.join(' / ')); await back();
 await clickText('One-hand phrase', '.node'); await clickText('Start', '.sheet .btn.primary'); await sleep(300); w = await answer(false); await sleep(w);
-check('wrong notes in time fail on pitch but score rhythm', await has('Not yet') && (await page.evaluate(() => [...document.querySelectorAll('.bigstat')].map((x) => x.textContent)))[0] === '0%'); await back();
+check('wrong notes in time fail on pitch but score rhythm', await has('Not yet') && (await page.evaluate(() => [...document.querySelectorAll('.card:not(.kept) > .bigstat')].map((x) => x.textContent)))[0] === '0%'); await back();
 await clickText('Rhythm reading', '.node'); await clickText('Start', '.sheet .btn.primary'); await sleep(300); w = await answer(true); await sleep(w);
-check('a rhythm tapped in time passes', await has('Passed'), (await page.evaluate(() => [...document.querySelectorAll('.bigstat')].map((x) => x.textContent))).join(' / ')); await back();
+check('a rhythm tapped in time passes', await has('Passed'), (await page.evaluate(() => [...document.querySelectorAll('.card:not(.kept) > .bigstat')].map((x) => x.textContent))).join(' / ')); await back();
 await clickText('Rhythm dictation', '.node'); await clickText('Start', '.sheet .btn.primary'); await sleep(300); w = await answer(true); await sleep(w);
 check('a rhythm echoed by ear passes', await has('Passed'), await text()); await back();
 await clickText('Lead sheet', '.node'); await page.select('.sheet select', 'chords'); await clickText('Start', '.sheet .btn.primary'); await sleep(300); w = await answer(true); await sleep(w);
