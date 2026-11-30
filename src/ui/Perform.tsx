@@ -19,7 +19,7 @@ import { Along, alongOn, barCount, sliceBars, otherHand, duetPart, clipEvents } 
 import type { SeqEv } from '../audio';
 
 /** `along`: play-along options were on (another hand, a teacher part, a loop, or Wait for me), so the result is practice, not a test. */
-export interface PerfExtra { pp: number; rp: number; perfect?: number; good?: number; miss?: number; kept?: number; along?: boolean; passes?: number[]; wait?: boolean }
+export interface PerfExtra { pp: number; rp: number; perfect?: number; good?: number; miss?: number; kept?: number; along?: boolean; passes?: number[]; wait?: boolean; tempos?: number[] }
 type PA = Extract<Answer, { kind: 'rhythm' | 'perform' }>;
 const RANK: Mark[] = ['ok', 'early', 'late', 'wrong', 'miss'];
 /** The note (or chord) Wait for me is waiting on. */
@@ -36,9 +36,12 @@ function marksToColors(marks: Record<string, Mark>): Record<string, string> {
 
 /**
  * `alongUI` shows the Play-along button (other hand, teacher part, tempo slider, loop, Wait for me); `along` sets those
- * options to start with. `onPass` hears each graded pass of a loop (accuracy 0 to 1, pass number, tempo).
+ * options to start with. `onPass` hears each graded pass of a loop (accuracy 0 to 1, pass number, tempo of that pass,
+ * and whether the tempo is still the app's to set: false once you have changed it by hand during the loop). It may
+ * return a tempo for the passes after it (an adaptive nudge), which is ignored once you have changed the tempo by hand.
+ * In a loop the tempo can be changed while it plays; a change takes effect when the next pass starts.
  */
-export function Performer({ a, q, mode, onFinish, scan = CFG.scanSeconds, tempoOverride, arcade, along, alongUI, onPass, barNo }: { a: PA; q: Question; mode: InputMode; onFinish: (ok: boolean, x: PerfExtra) => void; scan?: number; tempoOverride?: number; arcade?: boolean; along?: Along; alongUI?: boolean; onPass?: (acc: number, k: number, tempo: number) => void; barNo?: (i: number) => number }) {
+export function Performer({ a, q, mode, onFinish, scan = CFG.scanSeconds, tempoOverride, arcade, along, alongUI, onPass, barNo }: { a: PA; q: Question; mode: InputMode; onFinish: (ok: boolean, x: PerfExtra) => void; scan?: number; tempoOverride?: number; arcade?: boolean; along?: Along; alongUI?: boolean; onPass?: (acc: number, k: number, tempo: number, auto: boolean) => number | void; barNo?: (i: number) => number }) {
   const s = useS(), st = s.profile.settings, short = useShort();
   // play-along: only for pitched passages you play on keys, never for pads, chord-only answers or the arcade
   const canAlong = a.kind === 'perform' && !a.pads && !a.expect && !arcade;
@@ -58,7 +61,11 @@ export function Performer({ a, q, mode, onFinish, scan = CFG.scanSeconds, tempoO
   const unit = passage.time[1] === 8 ? 1.5 : passage.time[1] === 2 ? 2 : 1, bar = barLen(passage.time), clicksPerBar = Math.max(1, Math.round(bar / unit));
   const tKey = a.kind === 'perform' ? a.tempoKey : 'rhythm';
   const startTempo = useMemo(() => tempoOverride || a.tempo || (tKey ? tempoFor(tKey, passage.tempo) : passage.tempo), []);
-  const [tempo, setTempo] = useState(startTempo);
+  const [tempo, setTempo0] = useState(startTempo);
+  // the tempo the next loop pass will be put on the clock at (kept in a ref too, as passes are scheduled from timers)
+  const tempoRef = useRef(startTempo);
+  const setTempo = (v: number) => { tempoRef.current = v; setTempo0(v); };
+  const [passTempo, setPassTempo] = useState(startTempo);
   const qMs = 60000 / tempo / unit, total = totalBeats(passage.staves[0].notes);
   // music the app plays with you: the hand you are not playing, and the teacher part
   const extra: SeqEv[] = [...(hand != null ? otherHand(passage, hand) : []), ...(o.duet ? clipEvents(duetPart(full, o.duet), ranged ? loopFrom * bar : 0, total) : [])];
@@ -74,7 +81,7 @@ export function Performer({ a, q, mode, onFinish, scan = CFG.scanSeconds, tempoO
   const [stalled, setStalled] = useState(false);
   const [result, setResult] = useState<null | { ok: boolean; pp: number; rp: number; colors: Record<string, string>; text: string; wait?: boolean; passes?: number[] }>(null);
   const [passes, setPasses] = useState<number[]>([]), [waitColors, setWaitColors] = useState<Record<string, string>>({}), [miss, setMiss] = useState(false);
-  const R = useRef({ startPerf: 0, events: [] as { t: number; midi: number }[], taps: [] as number[], timers: [] as any[], live: false, lastTap: -1e9, tick: null as any, passes: [] as { pp: number; rp: number; marks: Record<string, Mark> }[], wait: null as null | WaitState, chordDone: new Map<number, Set<number>>() });
+  const R = useRef({ startPerf: 0, events: [] as { t: number; midi: number }[], taps: [] as number[], timers: [] as any[], live: false, lastTap: -1e9, tick: null as any, passes: [] as { pp: number; rp: number; marks: Record<string, Mark>; tempo: number }[], wait: null as null | WaitState, chordDone: new Map<number, Set<number>>(), handTempo: false, loopAt: [] as { start: number; q: number }[] });
   const lat = (src: string) => s.profile.latency[src] ?? 0;
   // Chords by microphone: at each onset, check the notes the score expects (approximate; Keys and MIDI are exact).
   const chordal = a.kind === 'perform' && (expectP.staves.length > 1 || onsets(expectP).some((o) => o.midis.length > 1));
@@ -127,13 +134,16 @@ export function Performer({ a, q, mode, onFinish, scan = CFG.scanSeconds, tempoO
       clearTimeout(p.timer);
       // from just after the onset was noticed (its time is set a little earlier) up to now
       const fr = micFrame(performance.now() - p.at - 25); if (!fr) return;
-      const q = qMsRef.current, t = p.at - r.startPerf - lat('mic');
-      const groups = groupOnsets(onsets(expectP).filter((o) => mine(o.staff)).map((o) => ({ t: o.t * q, midis: o.midis })), 1), k = nearestGroup(groups, t); if (k < 0) return;
+      const t = p.at - r.startPerf - lat('mic');
+      // in a loop, the place within the pass being played, at that pass's tempo
+      let q = qMsRef.current, tIn = t, pass = 0;
+      for (const [i, x] of r.loopAt.entries()) if (x && x.start - 0.5 * x.q <= t) { q = x.q; tIn = t - x.start; pass = i; }
+      const groups = groupOnsets(onsets(expectP).filter((o) => mine(o.staff)).map((o) => ({ t: o.t * q, midis: o.midis })), 1), k = nearestGroup(groups, tIn); if (k < 0) return;
       const exp = groups[k].midis;
       // notes that may still be ringing: the chord before, and any backing part sounding now
-      const ignore = [...(groups[k - 1]?.midis ?? []), ...[...(a.backing ?? []), ...extra].filter((ev) => ev.t * q <= t + 50 && (ev.t + ev.d) * q + 300 >= t).flatMap((ev) => ev.midis)].filter((m) => !exp.includes(m));
+      const ignore = [...(groups[k - 1]?.midis ?? []), ...[...(a.backing ?? []), ...extra].filter((ev) => ev.t * q <= tIn + 50 && (ev.t + ev.d) * q + 300 >= tIn).flatMap((ev) => ev.midis)].filter((m) => !exp.includes(m));
       const res = checkChord(fr.buf, fr.sr, exp, { ignore });
-      const got = r.chordDone.get(k) ?? new Set<number>(); r.chordDone.set(k, got);
+      const ck = pass * 100000 + k, got = r.chordDone.get(ck) ?? new Set<number>(); r.chordDone.set(ck, got);
       [...exp.filter((_, i) => res.present[i]), ...res.extras].forEach((m) => { if (!got.has(m)) { got.add(m); r.events.push({ t, midi: m }); } });
     };
     const u3 = onMicOnset((t) => {
@@ -145,6 +155,12 @@ export function Performer({ a, q, mode, onFinish, scan = CFG.scanSeconds, tempoO
     return () => { u1(); u2(); u3(); if (pend) clearTimeout(pend.timer); window.removeEventListener('keydown', kd); };
   }, []);
 
+  // After the count-in the click can fade (beats 2 and 4, beat 1, every other bar, or none) so the pulse has to come from you.
+  // `j` counts clicks from the first beat after the count-in.
+  const fadeClick = (j: number) => {
+    const beat = j % clicksPerBar, b = Math.floor(j / clicksPerBar);
+    switch (a.clicks ?? 'all') { case '24': return clicksPerBar === 4 ? beat % 2 === 1 : beat !== 0; case '1': return beat === 0; case 'gaps': return b % 2 === 0; case 'none': return false; default: return true; }
+  };
   async function begin() {
     const c = ac(); stopAll(); clear();
     // The metronome runs on the audio clock. If audio is paused (after a call, a tab switch, a microphone change),
@@ -156,9 +172,7 @@ export function Performer({ a, q, mode, onFinish, scan = CFG.scanSeconds, tempoO
     setStalled(false);
     const go = (listen: boolean) => {
       const r = R.current, t0 = c.currentTime + 0.25, clickSec = (qMs * unit) / 1000, nClicks = Math.ceil(total / unit - 1e-6);
-      // After the count-in the click can fade (beats 2 and 4, beat 1, every other bar, or none) so the pulse has to come from you.
-      const sounds = (k: number) => { if (k < clicksPerBar || listen) return true; const j = k - clicksPerBar, beat = j % clicksPerBar, b = Math.floor(j / clicksPerBar);
-        switch (a.clicks ?? 'all') { case '24': return clicksPerBar === 4 ? beat % 2 === 1 : beat !== 0; case '1': return beat === 0; case 'gaps': return b % 2 === 0; case 'none': return false; default: return true; } };
+      const sounds = (k: number) => k < clicksPerBar || listen || fadeClick(k - clicksPerBar);
       for (let k = 0; k < clicksPerBar + nClicks; k++) { if (sounds(k)) click(t0 + k * clickSec, k % clicksPerBar === 0); if (arcade && !listen) { if (k % 2 === 0) drum(t0 + k * clickSec, 'kick'); drum(t0 + (k + 0.5) * clickSec, 'hat'); } }
       // music to play along with: the other hand, a duet part or a backing
       if (a.backing && !listen) for (const ev of a.backing) for (const m of ev.midis) playNote(m, t0 + clicksPerBar * clickSec + (ev.t * qMs) / 1000, Math.max(0.12, (ev.d * qMs) / 1000), st.timbre, 0.42);
@@ -169,7 +183,7 @@ export function Performer({ a, q, mode, onFinish, scan = CFG.scanSeconds, tempoO
         onsets(passage).forEach((o) => playNote(79, startA + (o.t * qMs) / 1000, 0.2, 'piano', 0.85, true));
         setPhase('listen'); r.timers.push(setTimeout(() => go(false), lead + total * qMs + 350)); return;
       }
-      r.startPerf = performance.now() + lead; r.events = []; r.chordDone = new Map(); r.taps = []; r.lastTap = -1e9; r.live = true;
+      r.startPerf = performance.now() + lead; r.events = []; r.chordDone = new Map(); r.loopAt = []; r.taps = []; r.lastTap = -1e9; r.live = true;
       setPhase('countin');
       r.timers.push(setTimeout(() => setPhase('play'), Math.max(0, lead - 120)));
       r.timers.push(setTimeout(finish, lead + total * qMs + 550));
@@ -181,45 +195,62 @@ export function Performer({ a, q, mode, onFinish, scan = CFG.scanSeconds, tempoO
     if (waiting) goWait(); else if (looping) goLoop(); else go(listenFirst);
   }
   // ---- play-along: a loop over some bars, graded pass by pass ----
+  // Each pass is put on the audio clock at the tempo set when it is scheduled, so a tempo change (by hand, or a nudge
+  // returned by onPass) starts with the next pass. Each pass is graded at its own tempo.
   function goLoop() {
-    const c = ac(), r = R.current, beatSec = qMs / 1000, clickSec = beatSec * unit;
-    const L = Math.max(bar, Math.ceil(total / bar - 1e-6) * bar), Lsec = L * beatSec, Lms = L * qMs, tol = tolMs(qMs * unit);
-    const exp = onsets(passage).filter((x) => mine(x.staff)).flatMap((x) => x.midis.map((m, j) => ({ t: x.t * qMs, midi: m, id: `${x.staff}:${x.i}:${j}` })));
-    const t0 = c.currentTime + 0.25, startA = t0 + clicksPerBar * clickSec, lead = (startA - c.currentTime) * 1000;
-    for (let k = 0; k < clicksPerBar; k++) click(t0 + k * clickSec, k === 0);
-    r.startPerf = performance.now() + lead; r.events = []; r.passes = []; r.live = true; setPasses([]); setPhase('countin');
-    const music = [...(a.backing ?? []), ...extra], nC = Math.round(L / unit);
+    const c = ac(), r = R.current, L = Math.max(bar, Math.ceil(total / bar - 1e-6) * bar), nC = Math.round(L / unit);
+    const mineOn = onsets(passage).filter((x) => mine(x.staff));
+    const q0 = 60000 / tempoRef.current / unit, t0 = c.currentTime + 0.25, startA = t0 + (clicksPerBar * q0 * unit) / 1000, lead = (startA - c.currentTime) * 1000;
+    for (let k = 0; k < clicksPerBar; k++) click(t0 + (k * q0 * unit) / 1000, k === 0);
+    r.startPerf = performance.now() + lead; r.events = []; r.passes = []; r.live = true; r.handTempo = false; setPasses([]); setPhase('countin');
+    const music = [...(a.backing ?? []), ...extra];
+    // where each pass sits, in ms from the end of the count-in, and the stretch of key presses it is graded on
+    const at: { start: number; q: number; tempo: number; lo: number; hi: number }[] = []; r.loopAt = at; r.chordDone = new Map();
+    // grade once the last key press that can count has arrived: input latency, plus the microphone's chord check
+    const settle = lat(mode) + 80 + (chordMic ? 200 : 0);
+    let clickNo = 0;
     const grade = (k: number) => {
       if (!r.live) return;
-      const lo = k * Lms - 0.5 * qMs, evs = r.events.filter((e) => e.t >= lo && e.t < lo + Lms).map((e) => ({ ...e, t: e.t - k * Lms }));
-      const g = gradePerform(exp, evs, tol, qMs * unit, mode === 'mic' && st.voiceMode);
-      r.passes.push({ pp: g.pitchPct, rp: g.rhythmPct, marks: g.marks }); setPasses(r.passes.map((p) => Math.min(p.pp, p.rp)));
-      onPass?.(Math.min(g.pitchPct, g.rhythmPct), k, tempo);
+      const p = at[k], exp = mineOn.flatMap((x) => x.midis.map((m, j) => ({ t: x.t * p.q, midi: m, id: `${x.staff}:${x.i}:${j}` })));
+      const evs = r.events.filter((e) => e.t >= p.lo && e.t < p.hi).map((e) => ({ ...e, t: e.t - p.start }));
+      const g = gradePerform(exp, evs, tolMs(p.q * unit), p.q * unit, mode === 'mic' && st.voiceMode);
+      r.passes.push({ pp: g.pitchPct, rp: g.rhythmPct, marks: g.marks, tempo: p.tempo }); setPasses(r.passes.map((x) => Math.min(x.pp, x.rp)));
+      const auto = !r.handTempo, next = onPass?.(Math.min(g.pitchPct, g.rhythmPct), k, p.tempo, auto);
+      if (auto && typeof next === 'number' && next > 0 && next !== tempoRef.current) setTempo(next);
     };
-    // each pass is put on the audio clock just before the one before it ends, so the loop runs on without a gap
-    const sched = (k: number) => {
+    const sched = (k: number, s0: number) => {
       if (!r.live) return;
-      const s0 = startA + k * Lsec;
-      for (let j = 0; j < nC; j++) click(s0 + j * clickSec, j % clicksPerBar === 0);
+      const bpm = tempoRef.current, q = 60000 / bpm / unit, beatSec = q / 1000, clickSec = beatSec * unit, Lsec = L * beatSec;
+      const start = (s0 - startA) * 1000, prev = at[k - 1];
+      at[k] = { start, q, tempo: bpm, lo: prev ? prev.hi : start - 0.5 * q, hi: start + L * q - 0.5 * q }; setPassTempo(bpm);
+      for (let j = 0; j < nC; j++, clickNo++) if (fadeClick(clickNo)) click(s0 + j * clickSec, j % clicksPerBar === 0);
       for (const ev of music) for (const m of ev.midis) playNote(m, s0 + ev.t * beatSec, Math.max(0.12, ev.d * beatSec), st.timbre, 0.42);
-      const endMs = (s0 + Lsec - c.currentTime) * 1000;
-      r.timers.push(setTimeout(() => sched(k + 1), Math.max(0, endMs - 450)));
-      r.timers.push(setTimeout(() => grade(k), endMs + 60));
+      // the next pass goes on the clock just before this one ends, so the loop runs on without a gap; when there is
+      // time, this pass is graded first, so a tempo nudge from it starts with the very next pass
+      const now = c.currentTime, endMs = (s0 + Lsec - now) * 1000, gradeMs = (startA + at[k].hi / 1000 - now) * 1000 + settle;
+      const nextMs = gradeMs + 10 <= endMs - 450 ? endMs - 450 : Math.min(gradeMs + 10, endMs - 150);
+      r.timers.push(setTimeout(() => grade(k), Math.max(0, gradeMs)));
+      r.timers.push(setTimeout(() => sched(k + 1, s0 + Lsec), Math.max(0, nextMs)));
     };
-    sched(0);
+    sched(0, startA);
     r.timers.push(setTimeout(() => setPhase('play'), Math.max(0, lead - 120)));
     r.tick = setInterval(() => {
       const el = performance.now() - r.startPerf;
-      if (el < 0) setCount(Math.ceil(-el / (qMs * unit))); else setCursor(Math.min(Math.floor((el % Lms) / qMs / bar), Math.ceil(total / bar) - 1));
+      if (el < 0) { setCount(Math.ceil(-el / (q0 * unit))); return; }
+      let p = at[0]; for (const x of at) if (x && x.start <= el) p = x;
+      setCursor(Math.max(0, Math.min(Math.floor((el - p.start) / p.q / bar), Math.ceil(total / bar) - 1)));
     }, 50);
   }
+  /** A tempo change during a loop: it starts with the next pass, and from then on the app leaves the tempo to you. */
+  const loopTempo = (v: number) => { R.current.handTempo = true; setTempo(Math.max(40, Math.min(168, v))); };
   function finishLoop() {
-    const r = R.current, ps = r.passes, last = ps[ps.length - 1], accs = ps.map((p) => Math.min(p.pp, p.rp));
+    const r = R.current, ps = r.passes, last = ps[ps.length - 1], accs = ps.map((p) => Math.min(p.pp, p.rp)), tempos = ps.map((p) => p.tempo);
     const ok = last.pp >= CFG.phrasePass && last.rp >= CFG.phrasePass, pct = (v: number) => `${Math.round(v * 100)}%`;
-    const text = `${ps.length} pass${ps.length > 1 ? 'es' : ''} of ${bLabel(loopFrom, loopTo)} at ${tempo} bpm. Best ${pct(Math.max(...accs))}, last ${pct(accs[accs.length - 1])}. The colours show the last pass.`;
+    const lo = Math.min(...tempos), hi = Math.max(...tempos), at = lo === hi ? `at ${lo} bpm` : `from ${tempos[0]} bpm, last at ${last.tempo} bpm`;
+    const text = `${ps.length} pass${ps.length > 1 ? 'es' : ''} of ${bLabel(loopFrom, loopTo)} ${at}. Best ${pct(Math.max(...accs))}, last ${pct(accs[accs.length - 1])}. The colours show the last pass.`;
     kgRef.current = null;
     setResult({ ok, pp: last.pp, rp: last.rp, colors: marksToColors(last.marks), text, passes: accs }); setPhase('result'); setCursor(null);
-    onFinish(ok, { pp: last.pp, rp: last.rp, along: true, passes: accs });
+    onFinish(ok, { pp: last.pp, rp: last.rp, along: true, passes: accs, tempos });
   }
   function stopNow() {
     const r = R.current, had = looping && r.passes.length > 0;
@@ -329,8 +360,12 @@ export function Performer({ a, q, mode, onFinish, scan = CFG.scanSeconds, tempoO
             {phase === 'countin' && <div className="count" aria-live="assertive">{count || 1}</div>}
             {phase === 'play' && (
               <div className="row">
-                <span className="chip accent">{tempo} bpm</span>
-                <span className="grow center bold" style={{ fontSize: 20, color: !arcade || a.kind !== 'rhythm' ? 'var(--muted)' : judge === 'Perfect' ? 'var(--ok)' : judge === 'Good' ? 'var(--accent)' : 'var(--bad)' }} aria-live="off">{arcade && a.kind === 'rhythm' ? judge || 'Go' : waiting ? <span style={{ color: miss ? 'var(--bad)' : undefined }}>{miss ? 'Not that one' : 'Your turn'}</span> : looping ? `Pass ${passes.length + 1}${passes.length ? ` · last ${Math.round(passes[passes.length - 1] * 100)}%` : ''}` : 'Keep going'}</span>
+                {looping ? <>
+                  <button className="btn sm" aria-label="Slower from the next pass" disabled={!!tempoOverride || tempo <= 40} onClick={() => loopTempo(tempo - 4)}>−</button>
+                  <span className="chip accent" aria-live="polite" title={tempo !== passTempo ? `${tempo} bpm from the next pass` : undefined}>{tempo !== passTempo ? `${passTempo}→${tempo}` : passTempo} bpm</span>
+                  <button className="btn sm" aria-label="Faster from the next pass" disabled={!!tempoOverride || tempo >= 168} onClick={() => loopTempo(tempo + 4)}>+</button>
+                </> : <span className="chip accent">{tempo} bpm</span>}
+                <span className="grow center bold" style={{ fontSize: looping ? 16 : 20, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: !arcade || a.kind !== 'rhythm' ? 'var(--muted)' : judge === 'Perfect' ? 'var(--ok)' : judge === 'Good' ? 'var(--accent)' : 'var(--bad)' }} aria-live="off">{arcade && a.kind === 'rhythm' ? judge || 'Go' : waiting ? <span style={{ color: miss ? 'var(--bad)' : undefined }}>{miss ? 'Not that one' : 'Your turn'}</span> : looping ? `Pass ${passes.length + 1}${passes.length ? ` · last ${Math.round(passes[passes.length - 1] * 100)}%` : ''}` : 'Keep going'}</span>
                 <button className="btn sm" onClick={stopNow}><Icon name="stop" size={14} />Stop</button>
               </div>
             )}

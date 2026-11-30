@@ -1,13 +1,13 @@
 import { backupDue, backupAge, backupNow, snoozeBackup, installAdvice, snoozeInstall } from '../backup';
 import { isIOS } from '../audio';
-import { cardsDue } from './Reference';
+import { cardsDue } from '../content/cards';
 import { useNav } from '../nav';
 import { useS, dayKey, storageNote } from '../store';
 import { dayProgress, dueSkills, SYNTH_REVIEW_CAP, nextLesson, liveStreak, playerLevel, playerTitle, gateFor, drillFor, setMode } from '../sched';
 import { modeTracks, TRACK_NAME } from '../content';
 import { CFG } from '../config';
 import { Icon, Bar, TopBar } from '../ui/common';
-import { dailyChallenge } from '../games/games';
+import { dailyChallenge } from '../games/meta';
 import { pieceToday } from '../piece';
 
 export function Home() {

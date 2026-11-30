@@ -1,0 +1,47 @@
+// Offline: serve a build (npm run build && npx vite preview --port 4173, or set APP_URL), load it once so the service
+// worker installs, then go offline, reload, and open every screen that is a separate download.
+import puppeteer from 'puppeteer-core';
+const URL = process.env.APP_URL || 'http://localhost:4173/';
+const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
+const page = await browser.newPage(); await page.setViewport({ width: 390, height: 844 });
+const errors = []; page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+const fails = []; const check = (n, ok, x = '') => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (x ? ' — ' + x : '')); if (!ok) fails.push(n); };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+await page.goto(URL, { waitUntil: 'networkidle0' });
+// the app registers the worker only on https; localhost is a secure context, so register it here the same way
+const reg = await page.evaluate(async () => { await navigator.serviceWorker.register('./sw.js'); const r = await navigator.serviceWorker.ready; if (r.active.state !== 'activated') await new Promise((ok) => r.active.addEventListener('statechange', () => r.active.state === 'activated' && ok())); return r.active.state; });
+check('service worker active', reg === 'activated', reg);
+await page.reload({ waitUntil: 'networkidle0' });
+const ctl = await page.evaluate(() => !!navigator.serviceWorker.controller); check('page controlled by the worker', ctl);
+const cached = await page.evaluate(async () => { const ks = await caches.keys(); const c = await caches.open(ks[0]); return (await c.keys()).map((r) => r.url.replace(location.origin, '')); });
+const listed = await page.evaluate(async () => { const t = await (await fetch('./sw.js')).text(); return JSON.parse(t.match(/const ASSETS = (\[.*?\]);/)[1]); });
+check('every built file is precached', listed.length > 15 && listed.every((u) => cached.includes(u.replace('./', '/'))), `${listed.length} listed, ${cached.length} cached`);
+await page.setOfflineMode(true);
+await page.reload({ waitUntil: 'domcontentloaded' }); await sleep(1500);
+const fetched = await page.evaluate(async (ls) => { const bad = []; for (const u of ls) { try { const r = await fetch(u); if (!r.ok) bad.push(u + ' ' + r.status); } catch (e) { bad.push(u + ' ' + e.message); } } return bad; }, listed);
+check('offline: every built file is served', fetched.length === 0, fetched.join(', '));
+const text = () => page.evaluate(() => (document.querySelector('.shell:not([hidden])') ?? document.body).innerText);
+const click = async (sel, t) => { const ok = await page.evaluate((sel, t) => { const root = document.querySelector('.shell:not([hidden])') ?? document; const b = [...root.querySelectorAll(sel)].find((x) => !t || x.textContent.includes(t) || x.getAttribute('aria-label') === t); if (b) b.click(); return !!b; }, sel, t); await sleep(1200); return ok; };
+const tabs = () => page.evaluate(() => !!document.querySelector('.tabbar'));
+const tab = async (t) => { for (let i = 0; i < 6 && !(await tabs()); i++) { await page.goBack(); await sleep(500); } await page.evaluate((t) => [...document.querySelectorAll('.tabbar button')].find((b) => b.textContent.includes(t))?.click(), t); await sleep(800); };
+const ok = async (name, must) => { const tx = await text(); check('offline: ' + name, !tx.includes('could not be loaded') && !/^\s*Loading…\s*$/.test(tx) && (!must || tx.includes(must)), tx.slice(0, 80).replace(/\n/g, ' | ')); };
+if (await click('button', 'Skip setup')) await sleep(500);
+await ok('home', '');
+await click('button', 'Settings'); await ok('settings', 'Settings'); await page.goBack(); await sleep(600);
+await click('button', 'Tools'); await ok('tools', ''); await page.goBack(); await sleep(600);
+await tab('Practice'); await click('button', 'Cheat sheets'); await ok('cheat sheets', 'Cheat sheets');
+const svg1 = await page.evaluate(() => !!document.querySelector('.shell:not([hidden]) .score-svg svg')); check('offline: notation drawn (VexFlow chunk)', svg1);
+await click('button', 'Memorise these with flash cards'); await ok('flash cards', 'Flash cards'); await page.goBack(); await sleep(500); await page.goBack(); await sleep(500);
+await tab('Progress'); await ok('progress', '');
+await tab('Play'); await click('button', 'Just play'); await ok('library', 'Just play');
+await click('.lib-row button, button.node, button', 'Mary Had a Little Lamb'); await ok('library piece', 'Tempo');
+const svg2 = await page.evaluate(() => !!document.querySelector('.shell:not([hidden]) .score-svg svg')); check('offline: library piece score drawn', svg2);
+await tab('Play'); await click('button.node', 'Staff Runner'); await ok('game', 'Staff Runner');
+await tab('Home'); await click('button', 'Continue'); await ok('lesson', 'lesson ');
+await tab('Home'); await click('button', "Start today's session"); await ok('session', '');
+await tab('Practice'); await click('button.node', 'Piece reading'); await ok('practice exercise sheet', '');
+const synth = await page.evaluate(async () => { const s = [...document.scripts].map((x) => x.src); const ls = await (await fetch('./sw.js')).text(); const u = JSON.parse(ls.match(/const ASSETS = (\[.*?\]);/)[1]).find((x) => x.includes('synthpack')); try { const m = await import(new URL(u, location.href).href); return Object.keys(m).length > 0; } catch (e) { return e.message; } });
+check('offline: synth mode chunk loads', synth === true, String(synth));
+check('offline: no page errors', errors.filter((e) => !/net::ERR_INTERNET_DISCONNECTED|Failed to load resource/.test(e)).length === 0, errors.join(' / '));
+await browser.close();
+console.log(fails.length ? `${fails.length} FAILED: ${fails.join(', ')}` : 'ALL PASSED'); process.exit(fails.length ? 1 : 0);

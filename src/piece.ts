@@ -77,6 +77,21 @@ export function finishRun(accs: number[], at: number): number {
   });
   return bpm;
 }
+/**
+ * After a loop, where the tempo moved pass by pass (nextBpm after each pass, from `at`): the working tempo becomes the
+ * tempo reached, as long as the loop began at the working tempo (so a loop slowed by hand leaves it alone).
+ * Returns the new working tempo.
+ */
+export function settleLoop(at: number, reached: number): number {
+  let bpm = at;
+  set((s) => {
+    const p = s.profile.piece, pc_ = findPiece(p?.id); if (!p || !pc_) return;
+    const [lo, hi] = bpmRange(pc_);
+    if (at === p.bpm) p.bpm = Math.max(lo, Math.min(hi, Math.round(reached)));
+    bpm = p.bpm;
+  });
+  return bpm;
+}
 /** Keys the piece needs on the on-screen keyboard: whole octaves around its lowest and highest notes. */
 export function pieceRange(pc_: Piece): [number, number] {
   const ms = onsets(pc_.passage).flatMap((o) => o.midis); if (!ms.length) return [60, 84];

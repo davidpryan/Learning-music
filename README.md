@@ -44,6 +44,8 @@ The build is plain static files with relative paths, so any static host works.
 For GitHub Pages, push to `main` and set **Settings → Pages → Source** to **GitHub Actions**; the included workflow builds and deploys it.
 The microphone and MIDI need a secure (https) page that is opened directly, not embedded in another site.
 
+The first screen loads only what it needs. Other screens, the piece library (`src/content/libload.ts`), the MusicXML importer, synth mode and the VexFlow engraver (fetched as the app starts, `loadNotation` in `src/notation.tsx`) are separate files. The build writes the list of every built file into `sw.js` (see `vite.config.ts`), and the service worker stores them all when it installs, so all of it works offline. `tests/offline.mjs` checks this against a served build.
+
 ## How it is organised
 
 ```text

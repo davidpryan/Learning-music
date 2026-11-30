@@ -10,8 +10,10 @@ import { dayKey } from '../store';
 import { LessonView } from './Lesson';
 import { PiecePractice } from './Piece';
 import { pieceToday } from '../piece';
-import { GAMES } from '../games/games';
+import { GAMES } from '../games/meta';
 import { SYNTH_GAME_NAME } from '../synthload';
+import { PIECES } from '../content/pieces';
+import { useLibrary } from '../content/libload';
 
 export function Done({ title, lines, onAgain, onExit, againLabel = 'Again', stars }: { title: string; lines: string[]; onAgain?: () => void; onExit: () => void; againLabel?: string; stars?: number }) {
   return (
@@ -28,6 +30,10 @@ export function Run({ r }: { r: Extract<Route, { n: 'run' }> }) {
   const [done, setDone] = useState<null | { correct: number; total: number }>(null), [round, setRound] = useState(0);
   const xp0 = useRef(get().profile.xp);
   const high = r.highKey ? s.highs[r.highKey] ?? 0 : 0;
+  // a piece from the library is looked up by id, so its data must have arrived before the first question is drawn
+  const libId = (id: unknown) => typeof id === 'string' && id !== 'random' && !PIECES.some((p) => p.id === id) && !s.userPieces.some((u) => u.id === id);
+  const needLib = r.items.some((it) => it.ex === 'R4' && libId(it.preset?.piece)), lib = useLibrary(needLib);
+  if (needLib && !lib) return <><TopBar title={r.title} sub={r.sub} onBack={nav.back} /><main className="main"><div className="small muted" role="status">Loading…</div></main></>;
   return (
     <>
       <TopBar title={r.title} sub={r.sub} onBack={nav.back} />

@@ -1,4 +1,4 @@
-import { cardsDue } from './Reference';
+import { cardsDue } from '../content/cards';
 import { useState } from 'react';
 import { EX_LIST, ExDef, exParams } from '../exercises';
 import { useNav } from '../nav';
