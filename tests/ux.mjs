@@ -46,7 +46,7 @@ await clickText('Practise toward the unlock'); await sleep(300); check('the unlo
 // phone/browser Back steps back inside the app
 await page.goBack(); await sleep(400); check('the Back button returns to the previous screen instead of leaving', await has('lessons in four tracks'), await text());
 await clickText('Practice', '.tabbar button'); await clickText('Note identification', '.node'); await clickText('Start', '.sheet .btn.primary'); await sleep(200);
-await clickText('', '.topbar .iconbtn'); await sleep(450); check('the in-app back arrow still works', await has('All 32 exercises'), await text());
+await clickText('', '.topbar .iconbtn'); await sleep(450); check('the in-app back arrow still works', await has('exercises, fully adjustable'), await text());
 // practise every level-1 theory skill to "practiced" through real answers, then the level opens
 await clickText('Home', '.tabbar button'); 
 for (let round = 0; round < 12; round++) {

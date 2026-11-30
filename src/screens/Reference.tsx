@@ -9,7 +9,9 @@ import { Score } from '../notation';
 import { playSeq, stopAll } from '../audio';
 import { get, set, useS } from '../store';
 import { Keyboard, KeyMark } from '../ui/Keyboard';
-import { TopBar, Icon, Bar } from '../ui/common';
+import { TopBar, Icon, Bar, playPassage } from '../ui/common';
+import { accompany, ACC_STYLES, STYLE_NAME, STYLE_HOW } from '../leadsheet';
+import type { LhStyle } from '../gen';
 
 const freeP = (text: string, o: Partial<Passage> & { clef?: 'treble' | 'bass' } = {}): Passage => ({ ...mk(text, o), free: true });
 const names = (ps: Pitch[]) => ps.map((p) => pretty(pname(p))).join('  ');
@@ -142,6 +144,16 @@ function CellSheet() {
   );
 }
 const SHEETS: [string, string, () => JSX.Element][] = [['lengths', 'Note and rest lengths', LengthSheet], ['cells', 'Rhythm cells (one beat)', CellSheet], ['markings', 'Markings: dynamics, tempo, touch, repeats', MarkingSheet], ['keys', 'Keys on the keyboard', KeysSheet], ['staff', 'Notes on the staff', StaffSheet], ['scales', 'Notes in every scale', ScaleSheet], ['sigs', 'Key signatures', SigSheet], ['intervals', 'Intervals', IntervalSheet], ['chords', 'Chords', ChordSheet]];
+SHEETS.push(['lh', 'Left-hand patterns', LhSheet]);
+function LhSheet() {
+  const ex = (style: LhStyle): Passage => { const time: [number, number] = style === 'waltz' ? [3, 4] : [4, 4], bl = time[0]; return accompany(mkKey('C'), parseNotes(`E4/${bl}:C D4/${bl}:G`), [[0], [4], [0]], time, 72, style); };
+  return (
+    <div className="col">
+      <p className="muted small">A chord symbol holds until the next one. C = C major · Cm = C minor · C7 = C major with a flat 7th · Cmaj7 = with a major 7th · C° = diminished.</p>
+      {ACC_STYLES.map((st) => <Row key={st} stack left={<Score spec={{ passage: ex(st) }} />} title={STYLE_NAME[st]} sub={STYLE_HOW[st]} onPlay={() => { stopAll(); playPassage(ex(st)); }} />)}
+    </div>
+  );
+}
 export function CheatSheets() {
   const nav = useNav(); const [tab, setTab] = useState('lengths'); const T = SHEETS.find((t) => t[0] === tab)![2];
   return (

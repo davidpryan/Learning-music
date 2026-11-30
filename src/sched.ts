@@ -63,7 +63,7 @@ export function gateFor(s: State, t: Track): { lesson: Lesson; todo: Skill[]; re
   const done = (k: Skill) => { const st = s.skills[k.id]?.status; return st === 'practiced' || st === 'mastered'; };
   return { lesson: l, todo: sk.filter((k) => !done(k)), ready: sk.filter(done).length, need: Math.ceil(sk.length * CFG.levelUnlockShare), total: sk.length };
 }
-export const PERFORM_EX = ['R1', 'R2', 'R3', 'R4', 'R5', 'E6', 'R7', 'R9'];
+export const PERFORM_EX = ['R1', 'R2', 'R3', 'R4', 'R5', 'E6', 'R7', 'R9', 'R10'];
 /** Most review skills a synth session opens with. */
 export const SYNTH_REVIEW_CAP = 5;
 /** Exercises with no quick answer to time: no 60-second sprint. */

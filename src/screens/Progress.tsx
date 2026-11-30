@@ -36,7 +36,7 @@ export function Progress() {
           </div>); })}
         <div className="card line col"><h2>Last 14 days</h2><Trend pts={acc} unit="%" label="Accuracy" /><Trend pts={rt} unit=" s" label="Median response time" /></div>
         <div className="card line col"><h2>Weak spots</h2>
-          {weak.length ? weak.map((w) => <div key={w.skill.id} className="row"><div className="grow"><b>{w.skill.title}</b><div className="small muted">{TRACK_NAME[w.skill.track]} · {Math.round(w.acc * 100)}% lately</div></div><button className="btn sm" onClick={() => nav.go({ n: 'run', title: w.skill.title, sub: 'Targeted drill', items: [{ ex: w.skill.ex, preset: w.skill.preset, skillId: w.skill.id }], count: ['R1', 'R2', 'R3', 'R4', 'R5', 'E6'].includes(w.skill.ex) ? 3 : 10, ctx: 'practice' })}>Drill</button></div>)
+          {weak.length ? weak.map((w) => <div key={w.skill.id} className="row"><div className="grow"><b>{w.skill.title}</b><div className="small muted">{TRACK_NAME[w.skill.track]} · {Math.round(w.acc * 100)}% lately</div></div><button className="btn sm" onClick={() => nav.go({ n: 'run', title: w.skill.title, sub: 'Targeted drill', items: [{ ex: w.skill.ex, preset: w.skill.preset, skillId: w.skill.id }], count: ['R1', 'R2', 'R3', 'R4', 'R5', 'R10', 'E6'].includes(w.skill.ex) ? 3 : 10, ctx: 'practice' })}>Drill</button></div>)
             : <div className="small muted">Nothing stands out yet. Skills under 85% accuracy will appear here with a one-tap drill.</div>}
         </div>
         <div className="card line col"><div className="row between"><h2 style={{ margin: 0 }}>Practice calendar</h2><span className="chip">{liveStreak(s)} day streak</span></div>

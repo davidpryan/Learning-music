@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { get, set, useS, dayKey } from '../store';
 import { SKILLS, record, saveBest, saveStars, gameXp, bump, gameReady, gameModes } from '../sched';
 import { EX, exParams, Question, answerStyle } from '../exercises';
-import { hashStr, mulberry, shuffle, fromDi, midi, pc, key as mkKey, diatonic, keyLabel, pname, label, Pitch, di } from '../music';
+import { hashStr, mulberry, shuffle, fromDi, midi, pc, key as mkKey, diatonic, keyLabel, pname, label, Pitch, di, voicing, chordSym, spell } from '../music';
 import { playSeq, stopAll, sfx, audioState } from '../audio';
 import { onNote } from '../input';
 import { drawStave } from '../notation';
@@ -225,25 +225,42 @@ function Road({ daily, seed, onExit }: GP) {
 }
 
 // ---------- 7: Echo ----------
-const SC = [0, 2, 4, 5, 7, 9, 11];
+const SC = [0, 2, 4, 5, 7, 9, 11], SC_MIN = [0, 2, 3, 5, 7, 8, 10];
 const ECHO_STARS: [number, number, number] = [4, 6, 8];
+/** Echo's key modes. Mode 0 (C major) keeps the original save keys: bests.echo and stars['echo:0']. */
+const ECHO_MODES = [{ name: 'C major', keys: ['C'] }, { name: 'Any major key', keys: ['C', 'G', 'F', 'D', 'Bb', 'A', 'Eb', 'E', 'Ab'] }, { name: 'Minor keys', keys: ['Am', 'Em', 'Dm', 'Gm', 'Cm', 'Bm'] }];
+const echoBest = (m: number) => (m === 0 ? 'echo' : 'echo:' + m);
 function Echo({ daily, seed, onExit }: GP) {
   const s = useS(); const rnd = useRef(daily && seed != null ? mulberry(seed) : Math.random);
+  const [mode, setMode] = useState(0);
+  const pickKey = (m: number) => { const ks = ECHO_MODES[m].keys; return ks[Math.floor(rnd.current() * ks.length)]; };
+  const [kName, setKName] = useState('C');
   function pickDeg(prev?: number) { const r = rnd.current; let d = prev ?? [0, 2, 4][Math.floor(r() * 3)]; if (prev != null) { d += (r() < 0.7 ? 1 : 2) * (r() < 0.5 ? 1 : -1); d = Math.max(-1, Math.min(8, d)); if (d === prev) d = prev + (prev > 3 ? -1 : 1); } return d; }
   const fresh = () => { const a = pickDeg(); return [a, pickDeg(a)]; };
   const [seq, setSeq] = useState<number[]>(fresh), [round, setRound] = useState(0), [replays, setReplays] = useState(2), [end, setEnd] = useState<null | number>(null), [started, setStarted] = useState(false), [free, setFree] = useState(false);
-  const ms = seq.map((d) => 60 + SC[((d % 7) + 7) % 7] + 12 * Math.floor(d / 7));
-  const play = () => playSeq(ms.map((m, i) => ({ t: i * 0.75, d: 0.7, midis: [m] })), 60, s.profile.settings.timbre);
-  const q: Question = { prompt: `Echo these ${seq.length} notes`, sub: 'C major · starts on a note of the C chord', play, kbRange: [55, 79], item: 'echo:' + seq.length, explain: ms.map((m) => label({ l: [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6][pc(m)], a: 0, o: 4 })).join(' '),
+  const k = mkKey(kName), sc = k.minor ? SC_MIN : SC, legacy = mode === 0;
+  // the tonic near middle C: C keeps the original range; other tonics sit between G3 and F#4
+  const tonic = legacy ? 60 : ((pc(midi(k.tonic)) + 5) % 12) + 55;
+  const ms = seq.map((d) => tonic + sc[((d % 7) + 7) % 7] + 12 * Math.floor(d / 7));
+  // in a new key, the tonic chord first so the ear knows where home is
+  const lead = legacy ? 0 : 1.6;
+  const play = () => playSeq([...(legacy ? [] : [{ t: 0, d: 1.2, midis: voicing(diatonic(k, 0)) }]), ...ms.map((m, i) => ({ t: lead + i * 0.75, d: 0.7, midis: [m] }))], 60, s.profile.settings.timbre);
+  const lo = 12 * Math.floor(Math.min(...ms, tonic) / 12), kbRange: [number, number] = legacy ? [55, 79] : [lo, Math.max(lo + 24, 12 * Math.ceil(Math.max(...ms) / 12))];
+  const tonicChord = chordSym(diatonic(k, 0).root, diatonic(k, 0).q);
+  const q: Question = { prompt: `Echo these ${seq.length} notes`, sub: legacy ? 'C major · starts on a note of the C chord' : `${keyLabel(kName)} · starts on a note of the ${tonicChord} chord`, play, kbRange, item: 'echo:' + seq.length,
+    explain: legacy ? ms.map((m) => label({ l: [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6][pc(m)], a: 0, o: 4 })).join(' ') : ms.map((m) => label(spell(m, k))).join(' '),
     answer: { kind: 'steps', steps: ms.map((m) => [m]), octaveFree: true, alt: seq.map((d, i) => ({ label: `Note ${i + 1}`, choices: ['1', '2', '3', '4', '5', '6', '7'], value: String((((d % 7) + 7) % 7) + 1) })) } };
-  const restart = () => { if (daily && seed != null) rnd.current = mulberry(seed); setSeq(fresh()); setRound(round + 1); setReplays(2); setEnd(null); };
+  const best = s.bests[echoBest(mode)] ?? 0, starKey = 'echo:' + mode;
+  const restart = () => { if (daily && seed != null) rnd.current = mulberry(seed); setKName(pickKey(mode)); setSeq(fresh()); setRound(round + 1); setReplays(2); setEnd(null); };
   return (
-    <><TopBar title="Echo" sub={`Round ${seq.length - 1} · best ${s.bests.echo ?? 0} notes`} onBack={onExit} right={<Stars n={s.stars['echo:0'] ?? 0} />} /><main className="main col">
-      {!started ? <div className="col center" style={{ paddingTop: 20 }}><h1>Echo</h1><p className="muted">Listen to a short melody in C major, then play or sing it back. Every round adds a note. You get two replays per round. Stars at 4, 6 and 8 notes.</p><InputSwitch choice /><button className="btn primary big" onClick={() => { setFree(audioState() !== 'running'); setStarted(true); }}>Start</button></div>
-        : end != null ? <Done title="Echo over" stars={starsFor(end, ECHO_STARS)} lines={[`${end} notes echoed`, `Best: ${Math.max(end, s.bests.echo ?? 0)}`]} onAgain={restart} onExit={onExit} />
+    <><TopBar title="Echo" sub={`${ECHO_MODES[mode].name} · round ${seq.length - 1} · best ${best} notes`} onBack={onExit} right={<Stars n={s.stars[starKey] ?? 0} />} /><main className="main col">
+      {!started ? <div className="col center" style={{ paddingTop: 20 }}><h1>Echo</h1>
+        <div className="seg" role="group" aria-label="Key" style={{ flexWrap: 'wrap' }}>{ECHO_MODES.map((m, i) => <button key={m.name} aria-pressed={mode === i} onClick={() => setMode(i)}>{m.name}</button>)}</div>
+        <p className="muted">Listen to a short melody{legacy ? ' in C major' : ', after the home chord'}, then play or sing it back. Every round adds a note. You get two replays per round. Stars at 4, 6 and 8 notes.</p><InputSwitch choice /><button className="btn primary big" onClick={() => { setFree(audioState() !== 'running'); setKName(pickKey(mode)); setStarted(true); }}>Start</button></div>
+        : end != null ? <Done title="Echo over" stars={starsFor(end, ECHO_STARS)} lines={[`${end} notes echoed`, `Best: ${Math.max(end, best)}`]} onAgain={restart} onExit={onExit} />
           : <><InputSwitch choice /><button className="btn big" disabled={!free && replays <= 0} onClick={() => { stopAll(); play(); if (free) setFree(false); else setReplays(replays - 1); }}><Icon name="replay" size={16} />{free ? 'Play the melody' : `Hear it again (${replays} left)`}</button>
             <Runner key={round} bare auto noReplay question={q} items={[{ ex: 'E7', preset: {}, skillId: skillFor('E7') }]} count={1} ctx="game" onDone={() => {}}
-              onAnswer={(ok) => setTimeout(() => { if (ok) { const st = starsFor(seq.length, ECHO_STARS); saveBest('echo', seq.length); if (st) saveStars('echo:0', st); gameXp(seq.length * 5); setSeq([...seq, pickDeg(seq[seq.length - 1])]); setRound(round + 1); setReplays(2); } else { markDaily(daily, 'echo', seq.length - 1); setEnd(seq.length - 1); } }, ok ? 700 : 1500)} /></>}
+              onAnswer={(ok) => setTimeout(() => { if (ok) { const st = starsFor(seq.length, ECHO_STARS); saveBest(echoBest(mode), seq.length); if (st) saveStars(starKey, st); gameXp(seq.length * 5); setSeq([...seq, pickDeg(seq[seq.length - 1])]); setRound(round + 1); setReplays(2); } else { markDaily(daily, 'echo', seq.length - 1); setEnd(seq.length - 1); } }, ok ? 700 : 1500)} /></>}
     </main></>
   );
 }
@@ -291,6 +308,6 @@ export function gameStars(s: { stars: Record<string, number>; keyQuest: string[]
   const sum = (prefix: string) => Object.entries(s.stars).filter(([k]) => k.startsWith(prefix)).reduce((a, [, v]) => a + v, 0);
   switch (id) {
     case 'rush': return [sum('rush:'), 36]; case 'dash': return [sum('dash:'), 36]; case 'quest': return [s.keyQuest.length, 24]; case 'boss': return [sum('boss:'), 24];
-    case 'runner': return [sum('runner:'), 9]; case 'rhythm': return [sum('rhythm:'), 120]; case 'road': return [sum('road:'), 15]; case 'echo': return [sum('echo:'), 3]; default: return [sum('detective:'), 180];
+    case 'runner': return [sum('runner:'), 9]; case 'rhythm': return [sum('rhythm:'), 120]; case 'road': return [sum('road:'), 15]; case 'echo': return [sum('echo:'), 9]; default: return [sum('detective:'), 180];
   }
 }

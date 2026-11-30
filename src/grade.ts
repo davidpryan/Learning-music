@@ -54,19 +54,20 @@ export function gradeRhythm(expected: number[], taps: number[], tol: number): Rh
   return { marks, pct: expected.length ? ok / expected.length : 0, extras: taps.length - used.size, deltas };
 }
 
-export interface Exp { t: number; midi: number; id: string }
+/** `free`: this note counts in any octave. */
+export interface Exp { t: number; midi: number; id: string; free?: boolean }
 export interface Played { t: number; midi: number }
 export interface PerformResult { marks: Record<string, Mark>; pitchPct: number; rhythmPct: number; extras: number; counts: Record<Mark, number>; deltas: number[] }
 /** Compare a performance to the expected notes. Pitch and rhythm are scored separately. */
 export function gradePerform(expected: Exp[], played: Played[], tol: number, beatMs: number, octaveFree = false): PerformResult {
   const used = new Set<number>(), marks: Record<string, Mark> = {};
-  const same = (a: number, b: number) => (octaveFree ? pc(a) === pc(b) : a === b);
+  const same = (a: number, b: number, free?: boolean) => (octaveFree || free ? pc(a) === pc(b) : a === b);
   const w = windowsFor(expected.map((e) => e.t), tol, beatMs * 0.45), deltas: number[] = [];
   let right = 0, onTime = 0;
   for (const [k, e] of expected.entries()) {
     const { tol: tl, win } = w[k];
     let best = -1, bd = Infinity;
-    played.forEach((p, i) => { const d = Math.abs(p.t - e.t); if (!used.has(i) && same(p.midi, e.midi) && d < bd) { bd = d; best = i; } });
+    played.forEach((p, i) => { const d = Math.abs(p.t - e.t); if (!used.has(i) && same(p.midi, e.midi, e.free) && d < bd) { bd = d; best = i; } });
     if (best >= 0 && bd <= win) {
       used.add(best); right++; deltas.push(played[best].t - e.t);
       if (bd <= tl) { onTime++; marks[e.id] = 'ok'; } else marks[e.id] = played[best].t < e.t ? 'early' : 'late';
