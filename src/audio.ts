@@ -1,7 +1,14 @@
-// Web Audio synth: four instrument voices, metronome click, simple drums. No samples to download.
+// Sound: a sampled piano (with a synthesised fallback), other Web Audio voices, the metronome click and simple drums.
 import { freq } from './music';
 
-export type Timbre = 'piano' | 'guitar' | 'strings' | 'sine';
+export type Timbre = 'piano' | 'guitar' | 'strings' | 'sine' | 'epiano' | 'pad' | 'pluck';
+/** Extra voices that ear exercises may use when "vary the sound" is on (off by default; everything else stays piano). */
+export const EAR_TIMBRES: Timbre[] = ['epiano', 'pad', 'pluck'];
+/** The sound for one ear question: the chosen instrument, or with variety on, sometimes one of the extra voices. */
+export function earTimbre(base: Timbre, vary: boolean, r: () => number = Math.random): Timbre {
+  if (!vary) return base;
+  const all = [base, ...EAR_TIMBRES]; return all[Math.floor(r() * all.length) % all.length];
+}
 let ctx: AudioContext | null = null, master: GainNode, metGain: GainNode;
 let vol = 0.8, metVol = 0.7, sfxOn = true;
 const live = new Set<AudioScheduledSourceNode>();
@@ -76,8 +83,9 @@ export function installAudioUnlock() {
 export const audioState = () => (ctx ? ctx.state : 'not started');
 export function setVolumes(v: number, m: number, fx = true) { vol = v; metVol = m; sfxOn = fx; if (ctx) { master.gain.value = v; metGain.gain.value = m; } }
 // ---------- sampled piano ----------
-// 21 recorded piano notes (every minor third, C2 to C7) from the FluidR3 GM soundfont, CC BY 3.0. Notes in between are
-// the nearest sample played slightly faster or slower. Until the files have loaded, or if they cannot be fetched, the
+// 21 recorded notes of a Yamaha C5 grand (every minor third, C2 to C7) from the Salamander Grand Piano by Alexander Holm,
+// CC BY 3.0, via the Tone.js audio repository; shortened to 4 to 6 seconds, mixed to mono. Notes in between are the
+// nearest sample played slightly faster or slower. Until the files have loaded, or if they cannot be fetched, the
 // built-in synthesised piano plays instead, so sound never depends on the download.
 const SAMPLE_NAMES = ['C', 'Eb', 'Gb', 'A'];
 const samples = new Map<number, { buf: AudioBuffer; off: number; gain: number }>();
@@ -107,6 +115,25 @@ function sampleFor(m: number) {
   return sm && Math.abs(m - base) <= 7 ? { ...sm, rate: Math.pow(2, (m - base) / 12) } : null;
 }
 
+const plucks = new Map<string, AudioBuffer>();
+function pluckBuf(c: BaseAudioContext, m: number): AudioBuffer {
+  const key = `${m}@${c.sampleRate}`, hit = plucks.get(key); if (hit) return hit;
+  const sr = c.sampleRate, len = Math.floor(sr * 2.5), buf = c.createBuffer(1, len, sr), d = buf.getChannelData(0);
+  const p = sr / freq(m), n = Math.max(2, Math.floor(p)), frac = p - n, line = new Float32Array(n + 1);
+  let seed = 12345 + m; const rnd = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296) * 2 - 1;
+  for (let i = 0; i <= n; i++) line[i] = rnd();
+  // a softer pluck: smooth the initial noise a little
+  for (let k = 0; k < 2; k++) for (let i = 1; i <= n; i++) line[i] = 0.5 * (line[i] + line[i - 1]);
+  const damp = m < 60 ? 0.996 : 0.993;
+  let idx = 0, prev = 0, peak = 0;
+  for (let i = 0; i < len; i++) {
+    const a = line[idx], b = line[(idx + 1) % (n + 1)], out = a + frac * (b - a);
+    d[i] = out; peak = Math.max(peak, Math.abs(out));
+    line[idx] = damp * 0.5 * (out + prev); prev = out; idx = (idx + 1) % (n + 1);
+  }
+  if (peak > 0) for (let i = 0; i < len; i++) d[i] *= 0.8 / peak;
+  plucks.set(key, buf); return buf;
+}
 function track(n: AudioScheduledSourceNode) { live.add(n); n.onended = () => live.delete(n); }
 export function stopAll() { stopHooks.forEach((f) => f()); live.forEach((n) => { try { n.stop(); } catch { /* already stopped */ } }); live.clear(); busyUntil = 0; }
 
@@ -121,9 +148,14 @@ export function playNote(m: number, when = now(), dur = 0.8, timbre: Timbre = 'p
   let tail = 0.25;
   const smp = timbre === 'piano' ? sampleFor(m) : null;
   if (smp) {
-    const src = c.createBufferSource(); src.buffer = smp.buf; src.playbackRate.value = smp.rate; src.connect(g); track(src);
+    // Softer notes are a little darker, as on a real piano; at the usual loudness the filter is almost open.
+    const src = c.createBufferSource(), lp = c.createBiquadFilter(); src.buffer = smp.buf; src.playbackRate.value = smp.rate;
+    lp.type = 'lowpass'; lp.Q.value = 0.5; lp.frequency.value = Math.min(18000, 2000 * Math.pow(2, Math.max(0, Math.min(1, vel)) * 4));
+    src.connect(lp); lp.connect(g); track(src);
+    // the damper: a quick fall, then a short tail rather than a cut
+    tail = 0.45;
     const level = vel * smp.gain * 1.15;
-    g.gain.setValueAtTime(level, t0); g.gain.setValueAtTime(level, end); g.gain.exponentialRampToValueAtTime(0.0008, end + tail);
+    g.gain.setValueAtTime(level, t0); g.gain.setValueAtTime(level, end); g.gain.setTargetAtTime(0, end, 0.07);
     src.start(t0, smp.off); src.stop(end + tail + 0.02);
   } else if (timbre === 'piano') {
     // Phone and laptop speakers barely reproduce anything below about 250 Hz, so low notes lean on their
@@ -148,6 +180,26 @@ export function playNote(m: number, when = now(), dur = 0.8, timbre: Timbre = 'p
     lp.type = 'lowpass'; lp.frequency.value = 1900; a.og.connect(lp); b.og.connect(lp); lp.connect(g);
     g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(vel * 0.8, t0 + 0.08); g.gain.setValueAtTime(vel * 0.8, end); g.gain.linearRampToValueAtTime(0, end + 0.18);
     [a, b].forEach((x) => { x.o.start(t0); x.o.stop(end + 0.2); }); tail = 0.2;
+  } else if (timbre === 'epiano') {
+    // soft electric piano: a sine whose FM brightness fades quickly, leaving a mellow tone
+    const car = osc('sine', 1, 0.75), mod = c.createOscillator(), mg = c.createGain(), stopAt = Math.max(end, t0 + 0.3) + 0.3;
+    mod.frequency.value = f; mg.gain.setValueAtTime(f * 1.6 * vel, t0); mg.gain.exponentialRampToValueAtTime(f * 0.15, t0 + 0.7);
+    mod.connect(mg); mg.connect(car.o.frequency); car.og.connect(g); track(mod);
+    g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(vel, t0 + 0.005); g.gain.exponentialRampToValueAtTime(vel * 0.3, t0 + 1.6);
+    g.gain.setValueAtTime(vel * 0.3, end); g.gain.setTargetAtTime(0, Math.max(end, t0 + 0.01), 0.06);
+    car.o.start(t0); mod.start(t0); car.o.stop(stopAt); mod.stop(stopAt); tail = 0.3;
+  } else if (timbre === 'pad') {
+    // string pad: three slightly detuned saws through a gentle low-pass, slow attack and release
+    const vs = [-9, 0, 9].map((dt) => osc('sawtooth', 1, 0.22, dt)), lp = c.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = Math.min(4000, f * 3 + 500); lp.Q.value = 0.3;
+    vs.forEach((v) => v.og.connect(lp)); lp.connect(g);
+    g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(vel * 0.8, t0 + 0.15); g.gain.setValueAtTime(vel * 0.8, Math.max(end, t0 + 0.15)); g.gain.linearRampToValueAtTime(0, Math.max(end, t0 + 0.15) + 0.4);
+    vs.forEach((v) => { v.o.start(t0); v.o.stop(Math.max(end, t0 + 0.15) + 0.42); }); tail = 0.4;
+  } else if (timbre === 'pluck') {
+    // plucked string (Karplus-Strong), computed once per note and kept
+    const src = c.createBufferSource(); src.buffer = pluckBuf(c, m); src.connect(g); track(src);
+    g.gain.setValueAtTime(vel * 1.1, t0); g.gain.setValueAtTime(vel * 1.1, end); g.gain.setTargetAtTime(0, end, 0.05);
+    src.start(t0); src.stop(end + 0.3); tail = 0.3;
   } else {
     const a = osc('sine', 1, 0.8); a.og.connect(g);
     g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(vel, t0 + 0.01); g.gain.setValueAtTime(vel, end); g.gain.linearRampToValueAtTime(0, end + 0.06);

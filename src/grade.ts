@@ -63,6 +63,9 @@ export function gradePerform(expected: Exp[], played: Played[], tol: number, bea
   const same = (a: number, b: number) => (octaveFree ? pc(a) === pc(b) : a === b);
   const w = windowsFor(expected.map((e) => e.t), tol, beatMs * 0.45), deltas: number[] = [];
   let right = 0, onTime = 0;
+  // Right notes first, for every expected note, and only then wrong ones: otherwise, in a chord, a missing note could
+  // take a right note played for the next one and mark both wrong.
+  const open: number[] = [];
   for (const [k, e] of expected.entries()) {
     const { tol: tl, win } = w[k];
     let best = -1, bd = Infinity;
@@ -72,7 +75,11 @@ export function gradePerform(expected: Exp[], played: Played[], tol: number, bea
       if (bd <= tl) { onTime++; marks[e.id] = 'ok'; } else marks[e.id] = played[best].t < e.t ? 'early' : 'late';
       continue;
     }
-    best = -1; bd = Infinity;
+    open.push(k);
+  }
+  for (const k of open) {
+    const e = expected[k], { tol: tl } = w[k];
+    let best = -1, bd = Infinity;
     played.forEach((p, i) => { const d = Math.abs(p.t - e.t); if (!used.has(i) && d < bd) { bd = d; best = i; } });
     if (best >= 0 && bd <= tl) { used.add(best); onTime++; marks[e.id] = 'wrong'; } else marks[e.id] = 'miss';
   }

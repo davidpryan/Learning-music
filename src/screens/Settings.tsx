@@ -2,7 +2,7 @@ import { backupNow, backupAge, installed, storageKept } from '../backup';
 import { useEffect, useRef, useState } from 'react';
 import { useNav } from '../nav';
 import { get, set, useS, exportJson, importJson, resetAll } from '../store';
-import { ac, click, playNote, audioState } from '../audio';
+import { ac, click, playNote, audioState, EAR_TIMBRES } from '../audio';
 import { onTap, onNote, emitTap, calibrateGate, micState, startMic, stopMic, initMidi } from '../input';
 import { midiName } from '../music';
 import { TopBar, InputSwitch, MicBar, MidiBar, Icon } from '../ui/common';
@@ -82,7 +82,9 @@ export function Settings() {
         <SoundTest />
         <label className="field">Instrument<select value={st.timbre} onChange={(e) => { up((x) => { x.timbre = e.target.value as any; }); playNote(60, undefined, 0.8, e.target.value as any); }}><option value="piano">Piano</option><option value="guitar">Guitar</option><option value="strings">Strings</option><option value="sine">Pure tone</option></select></label>
         <label className="field">Volume<input type="range" min={0} max={1} step={0.05} value={st.volume} onChange={(e) => up((x) => { x.volume = +e.target.value; })} /></label>
-        <div className="checks"><label><input type="checkbox" checked={st.sfx} onChange={(e) => up((x) => { x.sfx = e.target.checked; })} />Sound effects for right answers and games</label></div>
+        <div className="checks"><label><input type="checkbox" checked={st.sfx} onChange={(e) => up((x) => { x.sfx = e.target.checked; })} />Sound effects for right answers and games</label>
+          <label><input type="checkbox" checked={!!st.earVariety} onChange={(e) => { up((x) => { x.earVariety = e.target.checked; }); if (e.target.checked) EAR_TIMBRES.forEach((tb, i) => playNote(60, ac().currentTime + 0.05 + i * 0.6, 0.5, tb)); }} />Vary the sound in ear exercises</label></div>
+        <div className="small muted">Electric piano, strings or pluck now and then, so you learn to hear notes on any instrument. Nothing else changes.</div>
         <label className="field">Metronome volume<input type="range" min={0} max={1} step={0.05} value={st.metVolume} onChange={(e) => up((x) => { x.metVolume = +e.target.value; })} /></label>
       </section>
       <section className="card line col"><h2>Notation and display</h2>
@@ -112,7 +114,7 @@ export function Settings() {
         {msg && <div className="small" role="status">{msg}</div>}
         {!confirm ? <button className="btn" onClick={() => setConfirm(true)}>Reset all progress…</button> : <div className="feedback bad"><div className="txt">Erase all progress on this device?<span>This cannot be undone. Export first if unsure.</span><div className="row" style={{ marginTop: 8 }}><button className="btn sm" onClick={() => setConfirm(false)}>Cancel</button><button className="btn sm" onClick={() => { resetAll(); setConfirm(false); setMsg('Progress erased.'); }}>Erase everything</button></div></div></div>}
       </section>
-      <section className="small muted">Learning Music 1.0 · MIT licence · No account, no tracking. Microphone audio is analysed on this device and never recorded or sent anywhere. Piano samples from the FluidR3 GM soundfont (Frank Wen), via midi-js-soundfonts, CC BY 3.0.</section>
+      <section className="small muted">Learning Music 1.0 · MIT licence · No account, no tracking. Microphone audio is analysed on this device and never recorded or sent anywhere. Piano samples: Salamander Grand Piano by Alexander Holm, CC BY 3.0 (creativecommons.org/licenses/by/3.0), via the Tone.js audio collection; shortened and mixed to mono.</section>
     </main></>
   );
 }
