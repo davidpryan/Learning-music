@@ -19,7 +19,7 @@ export const GAMES = [
   { id: 'quest', name: 'Key Quest', track: 'theory', blurb: 'Claim every key on the circle of fifths.' },
   { id: 'boss', name: 'Theory Boss', track: 'theory', blurb: '15 mixed questions, 3 lives, one boss per level.' },
   { id: 'runner', name: 'Staff Runner', track: 'reading', blurb: 'Play each note before it crosses the line.' },
-  { id: 'rhythm', name: 'Rhythm Tap', track: 'reading', blurb: '40 stages of rhythms to tap in time.' },
+  { id: 'rhythm', name: 'Rhythm Tap', track: 'rhythm', blurb: '40 stages of rhythms to tap in time.' },
   { id: 'road', name: 'Open Road', track: 'reading', blurb: 'Endless unseen phrases. How long can you keep going?' },
   { id: 'echo', name: 'Echo', track: 'ear', blurb: 'Call and response. The melody grows a note each round.' },
   { id: 'dash', name: 'Degree Dash', track: 'ear', blurb: '60 seconds by ear: degrees, intervals, chord colour or function.' },

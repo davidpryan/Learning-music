@@ -8,6 +8,8 @@ export const READING: Lesson[] = [
     s('Treble G is easy to spot: the clef curls around its line. In the bass clef, the landmark is F, the line between the two dots.', { staff: 'r/4 G4/4', bass: 'F3/4 r/4' }),
     s('Middle C is the mirror point. It sits one ledger line below the treble staff and one ledger line above the bass staff.', { staff: 'C4/4', bass: 'C4/4' }),
     s('Drill these four until they are instant. Everything else will be read as "a step above G" or "a skip below C".', undefined, tr('T1', { clefs: BOTH, range: 'landmarks' })),
+    s('Fingers are numbered 1 to 5 from the thumb, on both hands. A small number above a note says which finger plays it. Sit so your forearms are level with the keys, curve your fingers as if holding a ball, and keep your shoulders loose.', { staff: 'C4/1@1 D4/1@2 E4/1@3 F4/1@4 G4/1@5', play: true }),
+    s('In C position the right thumb sits on middle C and each finger takes the next white key, so the finger number tells you the note. Keep the hand there and your eyes can stay on the page.', { kb: 'C4 D4 E4 F4 G4' }),
     s('Now your first reading at tempo. You get a few seconds to look, a count-in, and then you play in time with the click. Do not stop for mistakes.', undefined, tr('R2', { level: 1 })),
   ], [u('T1', 'Landmark notes', { clefs: BOTH, range: 'landmarks' }), u('R2', 'Level 1 phrases: C to G, right hand', { level: 1 })], { needs: ['1.3'] }),
   L('R.2', 'reading', 2, 'Steps, skips and repeats', [
@@ -38,21 +40,22 @@ export const READING: Lesson[] = [
   L('R.6', 'reading', 5, 'Looking ahead', [
     s('Good readers look ahead of where they are playing, the way you read a sentence ahead of your voice when reading aloud.', { staff: 'C4 E4 G4 E4 F4 D4 B3 D4 C4/4', play: true }),
     s('Aim to see one beat ahead at first, then a whole bar. While your fingers play this beat, your eyes take in the next.'),
+    s('To train it, turn on Settings, Look-ahead training. The bar you are playing is covered as you reach it, so you have to have read it already. Start with one bar hidden; when that feels easy, hide two. You can also turn the moving cursor off, so your eyes are free to run ahead.'),
     s('Read in groups, not single notes: "a scale going up", "the same bar again", "a C chord broken up". A group is one thing to remember instead of four.', { staff: 'C4 D4 E4 F4 G4/2 G4/2 C4 E4 G4 E4 C4/4', play: true }),
     s('Key signatures now matter. Before you start, say out loud which notes are sharp or flat, and find them on the keyboard.', { staff: 'D4 E4 F4 G4 A4/2 F4/2', key: 'D', play: true }, tr('R2', { level: 5 })),
-  ], [u('R2', 'Level 5 phrases: keys and dotted rhythms', { level: 5 }), u('R3', 'Level 5: hands taking turns', { level: 5 }), u('R1', 'Tap dotted rhythms and 6/8', { level: 5, bars: 4 })], { needs: ['3.4'] }),
+  ], [u('R2', 'Level 5 phrases: minor keys and a hand shift', { level: 5 }), u('R3', 'Level 5: simple hands together', { level: 5 }), u('R1', 'Tap dotted rhythms and 6/8', { level: 5, bars: 4 })], { needs: ['3.4'] }),
   L('R.7', 'reading', 6, 'Scanning before you play', [
     s('You always have a few seconds before you start. Use them the same way every time. First: key signature and time signature.', { staff: 'G4 A4 B4 G4 D5/2 B4/2', key: 'G', time: [4, 4] }),
     s('Second: the first note for each hand, and where your hands need to sit.'),
     s('Third: scan for patterns. Repeated bars, scales, the highest and lowest notes.', { staff: 'G4 B4 D5 B4 G4 B4 D5 B4 A4 C5 E5 C5 G4/4', key: 'G', play: true }),
     s('Fourth: find the hardest spot, usually a fast rhythm or an accidental, and hear it in your head. Then set your tempo by that spot, not by the easy bars.', undefined, tr('R3', { level: 6 })),
-  ], [u('R3', 'Level 6: melody over held notes', { level: 6 }), u('R4', 'Level 6 pieces', { piece: 'random', level: 6 }), u('R1', 'Tap sixteenths and syncopation', { level: 6, bars: 4 })]),
+  ], [u('R3', 'Level 6: melody over left-hand chords', { level: 6 }), u('R4', 'Level 6 pieces', { piece: 'random', level: 6 }), u('R1', 'Tap sixteenths and syncopation', { level: 6, bars: 4 })]),
   L('R.8', 'reading', 7, 'Chords as shapes', [
     s('A chord on the staff is a shape, and each shape has one feel under the hand. A root-position triad is a snowman: three notes stacked on lines or on spaces.', { staff: '[C4 E4 G4]/4 [F4 A4 C5]/4', play: true }),
     s('An inverted triad has a gap. If the gap is at the top, it is first inversion; if the gap is at the bottom, second inversion.', { staff: '[E4 G4 C5]/4 [G4 C5 E5]/4', play: true }),
     s('Read a chord from the bottom note up, then by shape. You only need to name one note.', { staff: '[C3 E3 G3]/2 [B2 D3 G3]/2 [C3 E3 G3]/4', clef: 'bass', play: true }),
     s('Accompaniments repeat. Once you see that the left hand is a broken C chord for a whole bar, stop reading it and look at the melody.', { staff: 'E5/2 D5/2 C5/4', bass: 'C3 G3 E3 G3 C3 G3 E3 G3', play: true }, tr('R3', { level: 7 })),
-  ], [u('R3', 'Level 7: melody with chords', { level: 7 }), u('R4', 'Level 7 pieces', { piece: 'random', level: 7 })], { needs: ['5.3'] }),
+  ], [u('R3', 'Level 7: broken left hands', { level: 7 }), u('R4', 'Level 7 pieces', { piece: 'random', level: 7 })], { needs: ['5.3'] }),
   L('R.9', 'reading', 8, 'Reading a lead sheet', [
     s('A lead sheet is the shorthand of popular music: one staff with the melody, and chord symbols above it. You supply the accompaniment.', { staff: 'E4:C G4 G4/2 F4:F A4 A4/2 G4:G B4 D5 B4 C5/4:C', play: true }),
     s('The simplest way to play one: melody in the right hand, and in the left hand the root of each chord, held until the next symbol.', { staff: 'E4:C G4 G4/2 F4:F A4 A4/2', bass: 'C3/4 F3/4', play: true }),

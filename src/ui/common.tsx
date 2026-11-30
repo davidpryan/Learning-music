@@ -43,10 +43,11 @@ export const Stars = ({ n, of = 3 }: { n: number; of?: number }) => <span classN
 export const Bar = ({ v, ok }: { v: number; ok?: boolean }) => <div className={'bar' + (ok ? ' ok' : '')} role="progressbar" aria-valuenow={Math.round(v * 100)} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${Math.max(0, Math.min(1, v)) * 100}%` }} /></div>;
 
 /** Input switcher: Keys / Mic / MIDI (+ Choices when the question allows it). */
-export function InputSwitch({ choice }: { choice?: boolean }) {
+export function InputSwitch({ choice, noMic }: { choice?: boolean; noMic?: boolean }) {
   const s = useS(), cur = s.profile.settings.input;
   const pick = (m: InputMode) => { set((st) => { st.profile.settings.input = m; }); if (m === 'mic') startMic().then(() => { micState.gate = get().profile.micGate; }); else stopMic(); if (m === 'midi') initMidi(); };
   const opts: [InputMode, string, string][] = [['screen', 'Keys', 'keys'], ['mic', 'Mic', 'mic'], ['midi', 'MIDI', 'midi']];
+  if (noMic) opts.splice(1, 1);
   if (choice) opts.push(['choice', 'Choices', 'list']);
   const eff = cur === 'choice' && !choice ? 'screen' : cur;
   return <div className="seg" role="group" aria-label="Answer with">{opts.map(([m, l, ic]) => <button key={m} aria-pressed={eff === m} onClick={() => pick(m)}><span className="row" style={{ justifyContent: 'center', gap: 5 }}><Icon name={ic} size={16} />{l}</span></button>)}</div>;

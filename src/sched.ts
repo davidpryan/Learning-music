@@ -19,15 +19,18 @@ const revive = (c: any) => ({ ...c, due: new Date(c.due), last_review: c.last_re
 
 // ---------- unlock rules ----------
 const trackLessons = (t: Track) => LESSONS.filter((l) => l.track === t);
+/** The lesson a lesson waits for: the one before it in its track, skipping lessons added later (see Lesson.late). */
+const prevInChain = (tl: Lesson[], l: Lesson): Lesson | undefined => { const i = tl.indexOf(l); for (let j = i - 1; j >= 0; j--) if (!tl[j].late || l.late) return tl[j]; return undefined; };
+const gateSkill = (k: Skill) => !LESSON_BY_ID[k.lessonId]?.late;
 export function levelUnlocked(s: State, t: Track, level: number): boolean {
-  const lower = trackLessons(t).filter((l) => l.level < level);
+  const lower = trackLessons(t).filter((l) => l.level < level && !l.late);
   if (!lower.length) return true;
   if (!lower.every((l) => s.lessons[l.id]?.passedAt)) return false;
   // Synth units open as soon as the lessons before them are passed. Each lesson's check already covers what it taught,
   // so there is no extra round of drilling the same questions to move on.
   if (t === 'synth') return true;
   const prevLevel = Math.max(...lower.map((l) => l.level));
-  const sk = Object.values(SKILLS).filter((k) => k.track === t && k.level === prevLevel);
+  const sk = Object.values(SKILLS).filter((k) => k.track === t && k.level === prevLevel && gateSkill(k));
   if (!sk.length) return true;
   const ok = sk.filter((k) => { const st = s.skills[k.id]?.status; return st === 'practiced' || st === 'mastered'; }).length;
   return ok / sk.length >= CFG.levelUnlockShare;
@@ -35,15 +38,15 @@ export function levelUnlocked(s: State, t: Track, level: number): boolean {
 export type LessonStatus = 'locked' | 'available' | 'passed' | 'mastered';
 export function lessonStatus(s: State, l: Lesson): LessonStatus {
   if (s.lessons[l.id]?.passedAt) { const sk = skillsOf(l.id); return sk.length && sk.every((k) => s.skills[k.id]?.status === 'mastered') ? 'mastered' : 'passed'; }
-  const tl = trackLessons(l.track), i = tl.indexOf(l);
-  const prevOk = i === 0 || !!s.lessons[tl[i - 1].id]?.passedAt;
+  const tl = trackLessons(l.track), pv = prevInChain(tl, l);
+  const prevOk = !pv || !!s.lessons[pv.id]?.passedAt;
   const needsOk = (l.needs ?? []).every((n) => s.lessons[n]?.passedAt);
   return prevOk && needsOk && levelUnlocked(s, l.track, l.level) ? 'available' : 'locked';
 }
 /** Why a lesson is locked, in plain words. */
 export function lockReason(s: State, l: Lesson): string {
-  const tl = trackLessons(l.track), i = tl.indexOf(l);
-  if (i > 0 && !s.lessons[tl[i - 1].id]?.passedAt) return `Pass "${tl[i - 1].title}" first.`;
+  const tl = trackLessons(l.track), pv = prevInChain(tl, l);
+  if (pv && !s.lessons[pv.id]?.passedAt) return `Pass "${pv.title}" first.`;
   const need = (l.needs ?? []).find((n) => !s.lessons[n]?.passedAt);
   if (need) return `Needs lesson ${need}, "${LESSON_BY_ID[need].title}".`;
   const g = gateFor(s, l.track);
@@ -51,16 +54,16 @@ export function lockReason(s: State, l: Lesson): string {
 }
 /** When the next lesson in a track is held back only by the level rule: the skills still to practise, and how many are needed. */
 export function gateFor(s: State, t: Track): { lesson: Lesson; todo: Skill[]; ready: number; need: number; total: number } | null {
-  const tl = trackLessons(t), i = tl.findIndex((l) => !s.lessons[l.id]?.passedAt);
+  const tl = trackLessons(t).filter((l) => !l.late), i = tl.findIndex((l) => !s.lessons[l.id]?.passedAt);
   if (i <= 0) return null;
   const l = tl[i];
   if (!s.lessons[tl[i - 1].id]?.passedAt || !(l.needs ?? []).every((n) => s.lessons[n]?.passedAt) || levelUnlocked(s, t, l.level)) return null;
   const prev = Math.max(...tl.filter((x) => x.level < l.level).map((x) => x.level));
-  const sk = Object.values(SKILLS).filter((k) => k.track === t && k.level === prev);
+  const sk = Object.values(SKILLS).filter((k) => k.track === t && k.level === prev && gateSkill(k));
   const done = (k: Skill) => { const st = s.skills[k.id]?.status; return st === 'practiced' || st === 'mastered'; };
   return { lesson: l, todo: sk.filter((k) => !done(k)), ready: sk.filter(done).length, need: Math.ceil(sk.length * CFG.levelUnlockShare), total: sk.length };
 }
-export const PERFORM_EX = ['R1', 'R2', 'R3', 'R4', 'R5', 'E6'];
+export const PERFORM_EX = ['R1', 'R2', 'R3', 'R4', 'R5', 'E6', 'R7', 'R9'];
 /** Most review skills a synth session opens with. */
 export const SYNTH_REVIEW_CAP = 5;
 /** Exercises with no quick answer to time: no 60-second sprint. */
@@ -265,7 +268,7 @@ export const GAME_NEEDS: Record<string, string[][]> = {
   rush: [['T10'], ['T7'], ['T3'], ['T11']], quest: [['T3', 'T8', 'T10']], runner: [['T1']], rhythm: [['R1']], road: [['R2']],
   echo: [['E7']], dash: [['E3'], ['E4'], ['E5'], ['E8']], detective: [['E9']], boss: [],
 };
-const GAME_TRACK: Record<string, Track> = { rush: 'theory', quest: 'theory', boss: 'theory', runner: 'reading', rhythm: 'reading', road: 'reading', echo: 'ear', dash: 'ear', detective: 'ear' };
+const GAME_TRACK: Record<string, Track> = { rush: 'theory', quest: 'theory', boss: 'theory', runner: 'reading', rhythm: 'rhythm', road: 'reading', echo: 'ear', dash: 'ear', detective: 'ear' };
 export function learnedEx(s: State): Set<string> { return new Set(Object.values(SKILLS).filter((k) => s.lessons[k.lessonId]?.passedAt).map((k) => k.ex)); }
 /** Per mode: has the user learned what it asks? Theory Boss has no modes; it opens with the first passed theory lesson. */
 export function gameModes(s: State, id: string): boolean[] {
@@ -288,11 +291,11 @@ export function gameForSkill(s: State, k: Skill): string | null {
 }
 
 export type SessionItem = { kind: 'review'; skill: Skill; n: number } | { kind: 'lesson'; lesson: Lesson } | { kind: 'reading'; skill: Skill } | { kind: 'ear'; skill: Skill; n: number } | { kind: 'game'; game: string; why: string };
-const isPerform = (k: Skill) => ['R1', 'R2', 'R3', 'R4', 'R5', 'E6'].includes(k.ex);
+const isPerform = (k: Skill) => PERFORM_EX.includes(k.ex);
 export function buildSession(s: State): SessionItem[] {
   const out: SessionItem[] = [], due = dueSkills(s);
   // 1. due reviews, oldest first, capped, interleaved across tracks
-  const TRACKS = modeTracks(s.profile.mode), byTrack: Record<string, Skill[]> = { theory: [], reading: [], ear: [], synth: [] };
+  const TRACKS = modeTracks(s.profile.mode), byTrack: Record<string, Skill[]> = Object.fromEntries(['theory', 'rhythm', 'reading', 'ear', 'synth'].map((t) => [t, []]));
   // Synth mode keeps reviews short: five skills at most, one question each for a full match, and a new lesson every session.
   const synth = TRACKS.includes('synth'), cap = synth ? SYNTH_REVIEW_CAP : CFG.sessionReviewCap;
   due.filter((k) => !isPerform(k)).slice(0, cap).forEach((k) => byTrack[k.track].push(k));

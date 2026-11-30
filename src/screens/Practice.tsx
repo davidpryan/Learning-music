@@ -44,7 +44,7 @@ export function Practice() {
   };
   return (
     <>
-      <TopBar title="Practice" sub={synth ? '14 synth exercises, free practice' : 'All 27 exercises, fully adjustable'} />
+      <TopBar title="Practice" sub={synth ? '14 synth exercises, free practice' : `All ${EX_LIST.filter((e) => e.track !== 'synth').length} exercises, fully adjustable`} />
       <main className="main col">
         {!synth && <section>
           <div className="level-h">Reference</div>

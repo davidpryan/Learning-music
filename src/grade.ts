@@ -83,3 +83,23 @@ export function gradePerform(expected: Exp[], played: Played[], tol: number, bea
 }
 /** Early and late differ, so a habit of rushing or dragging shows on the score. */
 export const MARK_COLOR: Record<Mark, string> = { ok: '#008562', early: '#BD6110', late: '#B0306A', wrong: '#6238AC', miss: '#6f6a72' };
+
+/**
+ * Did the player keep going? Sight-reading is judged first on continuity: a bar counts as kept when something was
+ * played near at least half of its notes (any pitch, within half a beat). Also the longest run of notes with nothing
+ * played, in beats, and how often the player rejoined within one bar after losing the thread.
+ */
+export function keptGoing(expected: { t: number; bar: number }[], played: number[], beatMs: number): { bars: number; kept: number; gapBeats: number; rejoined: number; lost: number } {
+  const near = (t: number) => played.some((p) => Math.abs(p - t) <= beatMs * 0.5);
+  const byBar = new Map<number, boolean[]>();
+  let gap = 0, worst = 0;
+  const sorted = [...expected].sort((a, b) => a.t - b.t);
+  sorted.forEach((e, i) => {
+    const hit = near(e.t); (byBar.get(e.bar) ?? byBar.set(e.bar, []).get(e.bar)!).push(hit);
+    if (hit) gap = 0; else { const next = sorted[i + 1]?.t ?? e.t + beatMs; gap += (next - e.t) / beatMs; worst = Math.max(worst, gap); }
+  });
+  const bars = [...byBar.keys()].sort((a, b) => a - b), ok = bars.map((b) => { const h = byBar.get(b)!; return h.filter(Boolean).length >= h.length / 2; });
+  let lost = 0, rejoined = 0;
+  ok.forEach((k, i) => { if (!k && (i === 0 || ok[i - 1])) { lost++; if (ok[i + 1]) rejoined++; } });
+  return { bars: bars.length, kept: ok.filter(Boolean).length, gapBeats: Math.round(worst * 10) / 10, rejoined, lost };
+}

@@ -42,7 +42,7 @@ export function Learn() {
   const gate = o && ost === 'locked' ? gateFor(s, o.track) : null, gateDrill = gate && gate.lesson.id === o!.id && gate.todo.length ? drillFor(gate.todo) : null;
   return (
     <>
-      <TopBar title="Learn" sub={synth ? '103 synth lessons in 12 units' : '72 lessons in three tracks'} />
+      <TopBar title="Learn" sub={synth ? '103 synth lessons in 12 units' : `${LESSONS.filter((l) => l.track !== 'synth').length} lessons in four tracks`} />
       <main className="main col" style={wide && TRACKS.length > 1 ? { maxWidth: 1100 } : undefined}>
         {!wide && TRACKS.length > 1 && <div className="seg" role="group" aria-label="Track">{TRACKS.map((t) => <button key={t} aria-pressed={track === t} onClick={() => setTrack(t)}>{TRACK_NAME[t]}</button>)}</div>}
         <div className="row" style={{ alignItems: 'flex-start', gap: 18 }}>{wide && TRACKS.length > 1 ? TRACKS.map(column) : column(track)}</div>

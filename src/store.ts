@@ -8,7 +8,7 @@ import { CFG } from './config';
 export type InputMode = 'screen' | 'mic' | 'midi' | 'choice';
 export interface Settings {
   input: InputMode; timbre: Timbre; volume: number; metVolume: number; notationScale: number;
-  nameSystem: 'letters' | 'solfege'; keyLabels: 'auto' | 'on' | 'off'; reducedMotion: boolean; theme: 'light' | 'dark'; voiceMode: boolean; showCursor: boolean; bigKeys: boolean; sfx: boolean; staffEntry?: boolean;
+  nameSystem: 'letters' | 'solfege'; keyLabels: 'auto' | 'on' | 'off'; reducedMotion: boolean; theme: 'light' | 'dark'; voiceMode: boolean; showCursor: boolean; bigKeys: boolean; sfx: boolean; staffEntry?: boolean; showFingering?: boolean; lookAhead?: 0 | 1 | 2;
 }
 /** Today's answers for one skill. The spaced-repetition card gets ONE review per day, worked out from all of them. */
 export interface SkillDay { d: string; base: any; at: number; n: number; again: number; hard: number; easy: number }

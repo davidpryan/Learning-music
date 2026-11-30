@@ -2,7 +2,9 @@
 import { useMemo, useState } from 'react';
 import { useNav } from '../nav';
 import { P, Pitch, midi, pname, pretty, key as mkKey, keyLabel, keyScale, SCALES, scale, QUAL, IVS, ivLong, addInterval, chordTones, allKeys, mulberry, shuffle } from '../music';
-import { mk, Passage } from '../passage';
+import { mk, Passage, parseNotes } from '../passage';
+import { MARKINGS, MARK_SETS } from '../content/markings';
+import { CELLS } from '../exercises';
 import { Score } from '../notation';
 import { playSeq, stopAll } from '../audio';
 import { get, set, useS } from '../store';
@@ -116,7 +118,30 @@ function ChordSheet() {
     </div>
   );
 }
-const SHEETS: [string, string, () => JSX.Element][] = [['lengths', 'Note and rest lengths', LengthSheet], ['keys', 'Keys on the keyboard', KeysSheet], ['staff', 'Notes on the staff', StaffSheet], ['scales', 'Notes in every scale', ScaleSheet], ['sigs', 'Key signatures', SigSheet], ['intervals', 'Intervals', IntervalSheet], ['chords', 'Chords', ChordSheet]];
+const percFree = (text: string): Passage => ({ key: 'C', time: [1, 4], tempo: 80, free: true, staves: [{ clef: 'percussion', notes: parseNotes(text) }] });
+const cellText = (d: number[]) => d.map((x) => (x < 0 ? `r/${-x}` : Math.abs(x - 1 / 3) < 1e-6 ? 'B4/t' : `B4/${x}`)).join(' ');
+function MarkingSheet() {
+  return (
+    <div className="col">
+      <p className="muted small">The markings printed on piano music, and what they ask you to do.</p>
+      {(Object.keys(MARK_SETS) as (keyof typeof MARK_SETS)[]).map((set) => (
+        <div key={set} className="col" style={{ gap: 0 }}>
+          <b>{MARK_SETS[set]}</b>
+          {MARKINGS.filter((m) => m.set === set).map((m) => <Row key={m.id} left={m.staff ? <Score spec={{ passage: { ...mk('r'), free: true, staves: [{ clef: 'treble', notes: parseNotes(m.staff) }] } }} /> : <span className="bold" style={{ fontStyle: set === 'dyn' || set === 'tempo' ? 'italic' : undefined }}>{m.sym}</span>} title={m.name} sub={m.meaning} />)}
+        </div>
+      ))}
+    </div>
+  );
+}
+function CellSheet() {
+  return (
+    <div className="col">
+      <p className="muted small">The ways to fill one beat, each read as a single word. Count the bracketed parts silently.</p>
+      {CELLS.map((c) => <Row key={c.id} left={<Score spec={{ passage: percFree(cellText(c.d)), showTime: false }} />} title={c.count} sub={c.d.some((x) => x < 0) ? 'starts or is all silence' : `${c.d.length} note${c.d.length > 1 ? 's' : ''} in the beat`} />)}
+    </div>
+  );
+}
+const SHEETS: [string, string, () => JSX.Element][] = [['lengths', 'Note and rest lengths', LengthSheet], ['cells', 'Rhythm cells (one beat)', CellSheet], ['markings', 'Markings: dynamics, tempo, touch, repeats', MarkingSheet], ['keys', 'Keys on the keyboard', KeysSheet], ['staff', 'Notes on the staff', StaffSheet], ['scales', 'Notes in every scale', ScaleSheet], ['sigs', 'Key signatures', SigSheet], ['intervals', 'Intervals', IntervalSheet], ['chords', 'Chords', ChordSheet]];
 export function CheatSheets() {
   const nav = useNav(); const [tab, setTab] = useState('lengths'); const T = SHEETS.find((t) => t[0] === tab)![2];
   return (
@@ -134,6 +159,8 @@ interface Card { id: string; front: Face; back: Face; /** full save key, set on 
 interface Deck { id: string; name: string; blurb: string; cards: Card[] }
 const kbCard = (m: number, name: string): Card => ({ id: String(m), front: { text: 'Which key is marked?', kb: [m] }, back: { text: name, kb: [m], play: [m] } });
 export const DECKS: Deck[] = [
+  { id: 'markings', name: 'Score markings', blurb: 'Dynamics, tempo words, touch and road-map signs.', cards: MARKINGS.map((m) => ({ id: m.id, front: m.staff ? { text: 'What does this marking mean?', score: { ...mk('r'), free: true, staves: [{ clef: 'treble', notes: parseNotes(m.staff) }] } } : { text: m.sym, sub: 'What does it mean?' }, back: { text: m.meaning, sub: m.name } })) },
+  { id: 'cells', name: 'Rhythm cells', blurb: 'See one beat of rhythm, say how it is counted.', cards: CELLS.map((c) => ({ id: c.id, front: { text: 'How is this beat counted?', score: percFree(cellText(c.d)), showTime: false }, back: { text: c.count } })) },
   { id: 'lengths', name: 'Note and rest lengths', blurb: 'See a note or rest, say its name and how long it lasts.', cards: [
     ...LENGTHS.map((l) => ({ id: 'n' + l.code, front: { text: 'What is this note, and how long is it?', score: freeP(`B4/${l.code}`) }, back: { text: l.name, sub: `${beatsText(l.beats)} · count: ${l.count}` } })),
     ...LENGTHS.filter((l) => l.beats !== 3 && l.beats !== 1.5).map((l) => ({ id: 'r' + l.code, front: { text: 'What is this rest, and how long is it?', score: freeP(`r/${l.code}`) }, back: { text: l.name.replace('note', 'rest'), sub: `${beatsText(l.beats)} of silence` } })),

@@ -5,30 +5,34 @@ import type { Answer, Question } from '../exercises';
 import { Score } from '../notation';
 import { barLen, onsets, totalBeats } from '../passage';
 import { ac, click, playNote, stopAll, drum } from '../audio';
-import { onNote, onTap, emitTap } from '../input';
-import { gradePerform, gradeRhythm, tolMs, MARK_COLOR, Mark, windowsFor, judgeOffset, timingSummary } from '../grade';
+import { onNote, onTap, emitTap, emitNote } from '../input';
+import { gradePerform, gradeRhythm, tolMs, MARK_COLOR, Mark, windowsFor, judgeOffset, timingSummary, keptGoing } from '../grade';
 import { CFG } from '../config';
 import { tempoFor, reportTempo } from '../sched';
 import { useS, InputMode } from '../store';
 import { Keyboard } from './Keyboard';
 import { MicBar, MidiBar, Icon, playPassage } from './common';
 
-export interface PerfExtra { pp: number; rp: number; perfect?: number; good?: number; miss?: number }
+export interface PerfExtra { pp: number; rp: number; perfect?: number; good?: number; miss?: number; kept?: number }
 type PA = Extract<Answer, { kind: 'rhythm' | 'perform' }>;
 const RANK: Mark[] = ['ok', 'early', 'late', 'wrong', 'miss'];
 
 export function Performer({ a, q, mode, onFinish, scan = CFG.scanSeconds, tempoOverride, arcade }: { a: PA; q: Question; mode: InputMode; onFinish: (ok: boolean, x: PerfExtra) => void; scan?: number; tempoOverride?: number; arcade?: boolean }) {
   const s = useS(), st = s.profile.settings, short = useShort();
   const passage = a.passage, expectP = a.kind === 'perform' ? a.expect ?? passage : passage;
-  const unit = passage.time[1] === 8 ? 1.5 : 1, bar = barLen(passage.time), clicksPerBar = Math.max(1, Math.round(bar / unit));
+  // the beat: a dotted quarter in 6/8 and 12/8, a half note in cut time (2/2), otherwise a quarter
+  const unit = passage.time[1] === 8 ? 1.5 : passage.time[1] === 2 ? 2 : 1, bar = barLen(passage.time), clicksPerBar = Math.max(1, Math.round(bar / unit));
   const tKey = a.kind === 'perform' ? a.tempoKey : 'rhythm';
   const startTempo = useMemo(() => tempoOverride || a.tempo || (tKey ? tempoFor(tKey, passage.tempo) : passage.tempo), []);
   const [tempo, setTempo] = useState(startTempo);
   const qMs = 60000 / tempo / unit, total = totalBeats(passage.staves[0].notes);
   const qMsRef = useRef(qMs), unitRef = useRef(unit); qMsRef.current = qMs; unitRef.current = unit;
-  const listenFirst = a.kind === 'rhythm' && !a.visual;
+  const listenFirst = a.kind === 'rhythm' && !a.visual && a.listen !== false;
   const [phase, setPhase] = useState<'scan' | 'listen' | 'countin' | 'play' | 'result'>('scan');
   const [left, setLeft] = useState(listenFirst ? 0 : scan);
+  const kgRef = useRef<{ bars: number; kept: number } | null>(null);
+  // look-ahead training (as the Read Ahead app does): hide the bar being played, so it must already have been read
+  const look = a.kind === 'perform' ? (st.lookAhead ?? 0) : 0;
   const [count, setCount] = useState(0), [cursor, setCursor] = useState<number | null>(null), [hit, setHit] = useState(false), [judge, setJudge] = useState('');
   const expRef = useRef<number[]>([]);
   const [stalled, setStalled] = useState(false);
@@ -57,7 +61,7 @@ export function Performer({ a, q, mode, onFinish, scan = CFG.scanSeconds, tempoO
     const u1 = onNote((e) => {
       const r = R.current; if (!r.live || a.kind !== 'perform') return;
       if ((e.source === 'mic' && modeRef.current !== 'mic') || (e.source === 'screen' && modeRef.current !== 'screen')) return;
-      r.events.push({ t: e.t - r.startPerf - lat(e.source), midi: e.midi });
+      r.events.push({ t: e.t - r.startPerf - lat(e.source), midi: a.pads ? (e.midi < 60 ? 48 : 72) : e.midi });
     });
     const u2 = onTap((e) => {
       const r = R.current; if (!r.live || a.kind !== 'rhythm') return;
@@ -68,7 +72,10 @@ export function Performer({ a, q, mode, onFinish, scan = CFG.scanSeconds, tempoO
       let k = 0; ex.forEach((x, i) => { if (Math.abs(t - x) < Math.abs(t - ex[k])) k = i; });
       if (ex.length) setJudge(judgeOffset(t - ex[k], ws[k].tol));
     });
-    const kd = (e: KeyboardEvent) => { if (a.kind !== 'rhythm' || !R.current.live || e.repeat) return; if (e.key === ' ' || e.key.length === 1) { e.preventDefault(); emitTap('screen'); } };
+    const kd = (e: KeyboardEvent) => {
+      if (!R.current.live || e.repeat) return;
+      if (a.kind === 'perform' && a.pads) { const k = e.key.toLowerCase(); if ('asdfg'.includes(k)) { e.preventDefault(); emitNote(48, 'screen'); } else if ('hjkl;'.includes(k)) { e.preventDefault(); emitNote(72, 'screen'); } return; }
+      if (a.kind !== 'rhythm') return; if (e.key === ' ' || e.key.length === 1) { e.preventDefault(); emitTap('screen'); } };
     window.addEventListener('keydown', kd);
     return () => { u1(); u2(); window.removeEventListener('keydown', kd); };
   }, []);
@@ -84,7 +91,12 @@ export function Performer({ a, q, mode, onFinish, scan = CFG.scanSeconds, tempoO
     setStalled(false);
     const go = (listen: boolean) => {
       const r = R.current, t0 = c.currentTime + 0.25, clickSec = (qMs * unit) / 1000, nClicks = Math.ceil(total / unit - 1e-6);
-      for (let k = 0; k < clicksPerBar + nClicks; k++) { click(t0 + k * clickSec, k % clicksPerBar === 0); if (arcade && !listen) { if (k % 2 === 0) drum(t0 + k * clickSec, 'kick'); drum(t0 + (k + 0.5) * clickSec, 'hat'); } }
+      // After the count-in the click can fade (beats 2 and 4, beat 1, every other bar, or none) so the pulse has to come from you.
+      const sounds = (k: number) => { if (k < clicksPerBar || listen) return true; const j = k - clicksPerBar, beat = j % clicksPerBar, b = Math.floor(j / clicksPerBar);
+        switch (a.clicks ?? 'all') { case '24': return clicksPerBar === 4 ? beat % 2 === 1 : beat !== 0; case '1': return beat === 0; case 'gaps': return b % 2 === 0; case 'none': return false; default: return true; } };
+      for (let k = 0; k < clicksPerBar + nClicks; k++) { if (sounds(k)) click(t0 + k * clickSec, k % clicksPerBar === 0); if (arcade && !listen) { if (k % 2 === 0) drum(t0 + k * clickSec, 'kick'); drum(t0 + (k + 0.5) * clickSec, 'hat'); } }
+      // music to play along with: the other hand, a duet part or a backing
+      if (a.backing && !listen) for (const ev of a.backing) for (const m of ev.midis) playNote(m, t0 + clicksPerBar * clickSec + (ev.t * qMs) / 1000, Math.max(0.12, (ev.d * qMs) / 1000), st.timbre, 0.42);
       expRef.current = onsets(passage).map((o) => o.t * qMs); setJudge('');
       const startA = t0 + clicksPerBar * clickSec, lead = (startA - c.currentTime) * 1000;
       if (listen) {
@@ -120,6 +132,13 @@ export function Performer({ a, q, mode, onFinish, scan = CFG.scanSeconds, tempoO
       if (expectP === passage) for (const [id, m] of Object.entries(g.marks)) { const k = id.split(':').slice(0, 2).join(':'), prev = Object.entries(MARK_COLOR).find(([, c]) => c === colors[k])?.[0] as Mark | undefined; if (!prev || RANK.indexOf(m) > RANK.indexOf(prev)) colors[k] = MARK_COLOR[m]; }
       text = `${g.counts.ok} right and in time, ${g.counts.early} early, ${g.counts.late} late, ${g.counts.wrong} wrong, ${g.counts.miss} missed${g.extras ? `, ${g.extras} extra` : ''}. ${timingSummary(g.deltas)?.text ?? ''}`.trim();
     }
+    {
+      // keeping going: judged on the passage as written, against every key press or tap
+      const os = onsets(a.kind === 'rhythm' ? passage : expectP), barB = bar;
+      const kg = keptGoing(os.map((o) => ({ t: o.t * qMs, bar: Math.floor((o.t + 1e-6) / barB) })), a.kind === 'rhythm' ? r.taps : r.events.map((e) => e.t), qMs * unit);
+      if (kg.bars > 1) { x.kept = kg.kept / kg.bars; text += ` Kept going: ${kg.kept} of ${kg.bars} bars${kg.gapBeats >= 2 ? `, longest gap ${kg.gapBeats} beats` : ''}${kg.lost && kg.rejoined ? `; you rejoined ${kg.rejoined === kg.lost ? 'every time' : `${kg.rejoined} of ${kg.lost} times`} after losing your place` : ''}.`; }
+      kgRef.current = kg;
+    }
     if (tKey && !a.tempo && !tempoOverride && tempo === startTempo) reportTempo(tKey, passage.tempo, ok);
     x.pp = pp; x.rp = rp;
     setResult({ ok, pp, rp, colors, text }); setPhase('result'); setCursor(null); onFinish(ok, x);
@@ -132,7 +151,7 @@ export function Performer({ a, q, mode, onFinish, scan = CFG.scanSeconds, tempoO
   const chordal = a.kind === 'perform' && (expectP.staves.length > 1 || onsets(expectP).some((o) => o.midis.length > 1));
   return (
     <div className="col" ref={root}>
-      {showScore && <div className={phase === 'result' ? undefined : 'perf-score' + (passage.staves.length > 1 ? ' tall' : '')}><Score spec={{ passage, colors: phase === 'result' ? result?.colors : undefined }} cursor={phase === 'play' && st.showCursor ? cursor : null} scale={shortTall ? Math.min(st.notationScale, 0.78) : st.notationScale} /></div>}
+      {showScore && <div className={phase === 'result' ? undefined : 'perf-score' + (passage.staves.length > 1 ? ' tall' : '')}><Score spec={{ passage, colors: phase === 'result' ? result?.colors : undefined }} hide={phase === 'play' && cursor != null && look ? (look === 2 ? [cursor - 1, cursor] : [cursor]) : undefined} cursor={phase === 'play' && st.showCursor ? cursor : null} scale={shortTall ? Math.min(st.notationScale, 0.78) : st.notationScale} /></div>}
       {/* One block, always in the same place: a fixed-height status area, then the input. Nothing below the score
           changes size between scanning, the count-in and playing, so the keyboard never moves under your hands. */}
       {phase !== 'result' && (
@@ -162,6 +181,7 @@ export function Performer({ a, q, mode, onFinish, scan = CFG.scanSeconds, tempoO
           </div>
           {a.kind === 'rhythm'
             ? (mode === 'mic' ? <MicBar /> : <button className={'tappad' + (hit ? ' hit' : '')} disabled={!live} onPointerDown={(e) => { e.preventDefault(); emitTap('screen'); }}>{live ? 'Tap here, or press any key' : 'You will tap here'}</button>)
+            : a.pads ? <div className="pads" role="group" aria-label="Left hand and right hand pads"><button className="tappad" disabled={!live} onPointerDown={(e) => { e.preventDefault(); emitNote(48, 'screen'); }}>Left hand<br /><span className="small">lower line · keys A–G</span></button><button className="tappad" disabled={!live} onPointerDown={(e) => { e.preventDefault(); emitNote(72, 'screen'); }}>Right hand<br /><span className="small">upper line · keys H–L</span></button></div>
             : mode === 'mic' ? <>{chordal && <div className="small" style={{ color: 'var(--bad)' }}>The microphone hears one note at a time. This passage has notes sounding together: use Keys or MIDI to be graded fairly.</div>}<MicBar /></>
               : mode === 'midi' ? <MidiBar /> : <Keyboard lo={range[0]} hi={range[1]} />}
         </div>
@@ -169,6 +189,7 @@ export function Performer({ a, q, mode, onFinish, scan = CFG.scanSeconds, tempoO
       {phase === 'result' && result && (
         <div className="col" style={{ gap: 8 }}>
           <div className="grid2">
+            {kgRef.current && kgRef.current.bars > 1 && <div className="card center kept" style={{ gridColumn: '1 / -1' }}><div className="bigstat">{kgRef.current.kept}/{kgRef.current.bars}</div><div className="small muted">bars where you kept going, the skill that matters most in sight-reading</div></div>}
             <div className="card center"><div className="bigstat">{Math.round(result.pp * 100)}%</div><div className="small muted">{a.kind === 'rhythm' ? 'in time' : 'pitch'}</div></div>
             {a.kind === 'perform' && <div className="card center"><div className="bigstat">{Math.round(result.rp * 100)}%</div><div className="small muted">rhythm</div></div>}
             {a.kind === 'rhythm' && <div className="card center"><div className="bigstat">{tempo}</div><div className="small muted">bpm</div></div>}

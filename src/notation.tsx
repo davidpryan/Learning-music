@@ -1,13 +1,14 @@
 // Passage -> engraved SVG via VexFlow.
 import { useEffect, useRef, useState } from 'react';
-import { Renderer, Stave, StaveNote, GhostNote, Voice, Formatter, Accidental, Beam, StaveConnector, Dot, StaveTie, Annotation, Fraction } from 'vexflow/bravura';
+import { Renderer, Stave, StaveNote, GhostNote, Voice, Formatter, Accidental, Beam, StaveConnector, Dot, StaveTie, Annotation, Fraction, FretHandFinger, Articulation, Modifier, Curve, Tuplet } from 'vexflow/bravura';
+import { get } from './store';
 import { Passage, PNote, barLen, measures, describe } from './passage';
 import { key, vfKey, midi } from './music';
 
-export interface ScoreSpec { passage: Passage; colors?: Record<string, string>; showTime?: boolean; perLine?: number }
+export interface ScoreSpec { passage: Passage; colors?: Record<string, string>; showTime?: boolean; perLine?: number; fingering?: boolean }
 export interface Box { x: number; y: number; w: number; h: number }
 
-const DUR: [number, string, number][] = [[4, 'w', 0], [3, 'h', 1], [2, 'h', 0], [1.5, 'q', 1], [1, 'q', 0], [0.75, '8', 1], [0.5, '8', 0], [0.25, '16', 0], [6, 'w', 1]];
+const DUR: [number, string, number][] = [[4, 'w', 0], [3, 'h', 1], [2, 'h', 0], [1.5, 'q', 1], [1, 'q', 0], [0.75, '8', 1], [0.5, '8', 0], [0.25, '16', 0], [6, 'w', 1], [1 / 3, '8', 0], [2 / 3, 'q', 0], [1 / 6, '16', 0]];
 const vfDur = (d: number) => DUR.find((x) => Math.abs(x[0] - d) < 1e-6) ?? DUR[4];
 
 export function drawScore(el: HTMLElement, spec: ScoreSpec, scale = 1): Box[] {
@@ -26,6 +27,8 @@ export function drawScore(el: HTMLElement, spec: ScoreSpec, scale = 1): Box[] {
   const showTime = spec.showTime ?? !ps.free;
   const boxes: Box[] = [];
   const beamGroups = ps.time[1] === 8 ? [new Fraction(3, 8)] : undefined;
+  let showFing = spec.fingering ?? true; try { showFing = showFing && get().profile.settings.showFingering !== false; } catch { /* store not ready */ }
+  let slurFrom: { sn: StaveNote; line: number } | null = null;
 
   for (let line = 0; line < lines; line++) {
     const first = line * perLine, count = Math.min(perLine, nM - first);
@@ -50,6 +53,9 @@ export function drawScore(el: HTMLElement, spec: ScoreSpec, scale = 1): Box[] {
           if (line === 0 && showTime) stave.addTimeSignature(`${ps.time[0]}/${ps.time[1]}`);
         }
         if (m === nM - 1 && !ps.free) stave.setEndBarType(3 /* END */);
+        const cellsHere = ms[s][m] ?? [];
+        if (cellsHere.some((c) => c.n.repStart)) stave.setBegBarType(4 /* REPEAT_BEGIN */);
+        if (cellsHere.some((c) => c.n.repEnd)) stave.setEndBarType(5 /* REPEAT_END */);
         stave.setContext(ctx).draw();
         staves.push(stave);
         const cells = ms[s][m] ?? [];
@@ -66,22 +72,44 @@ export function drawScore(el: HTMLElement, spec: ScoreSpec, scale = 1): Box[] {
             auto_stem: !perc, ...(perc ? { stem_direction: 1 } : {}),
           });
           if (dots) Dot.buildAndAttach([sn], { all: true });
+          if (m === 0 && s === 0 && i === cells[0].i && ps.swing) sn.addModifier(new Annotation('Swing').setFont('Arial', 12, 'bold').setVerticalJustification(Annotation.VerticalJustify.TOP));
           if (n.sym) sn.addModifier(new Annotation(n.sym).setFont('Arial', 12, 'bold').setVerticalJustification(Annotation.VerticalJustify.TOP));
+          if (!n.rest && !perc) {
+            // fingering above the treble staff, below the bass; one number per note of a chord, lowest note first
+            if (showFing && n.fing) n.fing.slice(0, n.p.length).forEach((f, j) => sn.addModifier(new FretHandFinger(String(f)).setPosition(st.clef === 'bass' ? Modifier.Position.BELOW : Modifier.Position.ABOVE), j));
+            if (n.dyn) sn.addModifier(new Annotation(n.dyn).setFont('Times New Roman', 14, 'bold italic').setVerticalJustification(Annotation.VerticalJustify.BOTTOM));
+            if (n.art) sn.addModifier(new Articulation(n.art === 'stacc' ? 'a.' : n.art === 'accent' ? 'a>' : 'a-').setPosition(st.clef === 'bass' ? Modifier.Position.BELOW : Modifier.Position.ABOVE));
+            if (n.ferm) sn.addModifier(new Articulation('a@a').setPosition(Modifier.Position.ABOVE));
+          }
           const c = spec.colors?.[`${s}:${i}`];
           if (c) sn.setStyle({ fillStyle: c, strokeStyle: c });
           return { sn, n };
         });
+        // triplets (made before the voice, so their shortened lengths are counted): each run of three triplet notes gets a bracket with a 3 (eighth triplets are also beamed together)
+        const tuplets: Tuplet[] = [], tupBeams: Beam[] = [];
+        for (let j = 0; j < notes.length;) {
+          if (!notes[j].n.tup) { j++; continue; }
+          const grp: StaveNote[] = []; let sum = 0;
+          while (j < notes.length && notes[j].n.tup && sum < (notes[j].n.d > 0.5 ? 2 : 1) - 1e-6) { grp.push(notes[j].sn); sum += notes[j].n.d; j++; }
+          const src = notes.slice(j - grp.length, j).map((x) => x.n);
+          if (grp.length >= 2) { tuplets.push(new Tuplet(grp, { num_notes: 3, notes_occupied: 2 })); if (src.every((x) => x.d < 0.5 && !x.rest)) tupBeams.push(new Beam(grp)); }
+        }
         const voice = new Voice({ num_beats: ps.time[0], beat_value: ps.time[1] }).setStrict(false);
         voice.addTickables(notes.map((x) => x.sn));
         if (st.clef !== 'percussion') Accidental.applyAccidentals([voice], ps.key);
         voices.push(voice);
-        const beams = Beam.generateBeams(notes.map((x) => x.sn), beamGroups ? { groups: beamGroups } : undefined);
+        const plain = notes.filter((x) => !x.n.tup).map((x) => x.sn);
+        const beams = [...Beam.generateBeams(plain, beamGroups ? { groups: beamGroups } : undefined), ...tupBeams];
         drawLater.push(() => {
           voice.draw(ctx, stave);
           beams.forEach((b) => b.setContext(ctx).draw());
+          tuplets.forEach((tp) => tp.setContext(ctx).draw());
           notes.forEach((x, j) => {
             if (x.n.tie && notes[j + 1] && !notes[j + 1].n.rest && !x.n.hidden)
               new StaveTie({ first_note: x.sn, last_note: notes[j + 1].sn, first_indices: [0], last_indices: [0] }).setContext(ctx).draw();
+            // a slur within one line of music
+            if (x.n.slur === 'start') slurFrom = { sn: x.sn, line };
+            if (x.n.slur === 'end' && slurFrom && slurFrom.line === line) { new Curve(slurFrom.sn, x.sn, { cps: [{ x: 0, y: 12 }, { x: 0, y: 12 }] }).setContext(ctx).draw(); slurFrom = null; }
           });
         });
       }
@@ -113,7 +141,7 @@ export function drawStave(el: HTMLElement, clef: 'treble' | 'bass', width: numbe
 }
 
 /** Engraved passage. `cursor` highlights one measure (the reading cursor). */
-export function Score({ spec, cursor, scale = 1 }: { spec: ScoreSpec; cursor?: number | null; scale?: number }) {
+export function Score({ spec, cursor, scale = 1, hide }: { spec: ScoreSpec; cursor?: number | null; scale?: number; hide?: number[] }) {
   const ref = useRef<HTMLDivElement>(null);
   const [boxes, setBoxes] = useState<Box[]>([]);
   const [err, setErr] = useState(false);
@@ -133,6 +161,7 @@ export function Score({ spec, cursor, scale = 1 }: { spec: ScoreSpec; cursor?: n
   return (
     <div className="score" role="img" aria-label={'Music notation. ' + describe(spec.passage)}>
       {b && <div className="score-cursor" style={{ left: b.x, top: b.y, width: b.w, height: b.h }} />}
+      {hide?.map((i) => boxes[i] && <div key={i} className="score-hide" aria-hidden="true" style={{ left: boxes[i].x + 2, top: boxes[i].y - 26, width: boxes[i].w - 2, height: boxes[i].h + 34 }} />)}
       <div ref={ref} className="score-svg" />
       {err && <div className="muted small">Notation could not be drawn. {describe(spec.passage)}</div>}
     </div>

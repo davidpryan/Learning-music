@@ -46,7 +46,8 @@ export function Runner(p: RunnerProps) {
   const item = p.items[i % p.items.length], a = q.answer;
   const isPerf = a.kind === 'rhythm' || a.kind === 'perform';
   const hasAlt = a.kind === 'steps' && !!a.alt;
-  const mode: InputMode = a.kind === 'slots' ? 'choice' : settings.input === 'choice' && !hasAlt ? 'screen' : settings.input;
+  const mode0: InputMode = a.kind === 'slots' ? 'choice' : settings.input === 'choice' && !hasAlt ? 'screen' : settings.input;
+  const mode: InputMode = mode0 === 'mic' && (a as any).pads ? 'screen' : mode0;
 
   useEffect(() => {
     R.current.t0 = performance.now();
@@ -115,7 +116,7 @@ export function Runner(p: RunnerProps) {
       {a.kind === 'slots' && <SlotsArea key={`s${i}`} slots={a.slots} done={!!res} hint={hint} onFinish={(ok, g) => finish(ok, 'choice', undefined, g)} />}
       {isPerf && (
         <>
-          {!p.bare && !res && <InputSwitch />}
+          {!p.bare && !res && <InputSwitch noMic={!!(a as any).pads} />}
           <Performer key={`p${i}-${tryN}`} a={a as any} q={q} mode={mode} scan={p.scan ?? (p.bare && p.ctx === 'lesson' ? 0 : undefined)} tempoOverride={p.tempoOverride} arcade={p.arcade} onFinish={(ok, x) => finish(ok, mode, x)} />
         </>
       )}

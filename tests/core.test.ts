@@ -72,7 +72,9 @@ describe('phrase generator (property tests)', () => {
         const p = genPhrase(level, mulberry(seed)), len = barLen(p.time), L = LEVELS[level];
         expect(L.keys).toContain(p.key);
         for (const st of p.staves) {
-          for (const m of measures(st.notes, len)) { const sum = m.reduce((a, x) => a + x.n.d, 0); if (Math.abs(sum - len) > 1e-6) throw new Error(`seed ${seed}: bar sums to ${sum}`); }
+          // a pickup: the hidden lead-in fills the first bar, and the last bar is short by the pickup's length
+          const s0 = p.staves[0].notes[0], lead = s0?.hidden ? len - s0.d : 0, ms = measures(st.notes, len);
+          ms.forEach((m, i) => { const sum = m.reduce((a, x) => a + x.n.d, 0), want = i === ms.length - 1 && lead ? len - lead : len; if (Math.abs(sum - want) > 1e-6) throw new Error(`seed ${seed}: bar ${i} sums to ${sum}`); });
           for (const n of st.notes) for (const x of n.p) if (Math.abs(x.a) > 2) throw new Error(`seed ${seed}: bad accidental`);
         }
         if (level === 1) for (const n of p.staves[0].notes) for (const x of n.p) { const m = midi(x); if (m < 60 || m > 67) throw new Error(`seed ${seed}: out of range ${m}`); }
@@ -127,16 +129,17 @@ describe('pitch detector', () => {
 });
 
 describe('content', () => {
-  it('has 72 music lessons, 103 synth lessons, and every exercise reference is valid', () => {
-    expect(LESSONS.filter((l) => l.track !== 'synth').length).toBe(72);
+  it('has 90 music lessons, 103 synth lessons, and every exercise reference is valid', () => {
+    expect(LESSONS.filter((l) => l.track !== 'synth').length).toBe(90);
+    expect(LESSONS.filter((l) => l.track === 'rhythm').length).toBe(14);
     expect(LESSONS.filter((l) => l.track === 'synth').length).toBe(103);
-    expect(LESSONS.filter((l) => l.track === 'theory').length).toBe(55);
-    expect(new Set(LESSONS.map((l) => l.id)).size).toBe(175);
+    expect(LESSONS.filter((l) => l.track === 'theory').length).toBe(59);
+    expect(new Set(LESSONS.map((l) => l.id)).size).toBe(193);
     for (const l of LESSONS) {
       for (const st of l.steps) { expect(st.t.split(/\s+/).length, l.id + ' step too long').toBeLessThanOrEqual(60); if (st.try) expect(EX[st.try.ex], l.id).toBeTruthy(); if (st.fig && 'staff' in st.fig) parseNotes(st.fig.staff); }
       for (const n of l.needs ?? []) expect(LESSONS.find((x) => x.id === n), l.id + ' needs ' + n).toBeTruthy();
     }
-    expect(Object.keys(EX).length).toBe(42);
+    expect(Object.keys(EX).length).toBe(47);
   });
   it('every skill preset generates valid questions', () => {
     const all = [...Object.values(SKILLS).map((k) => ({ ex: k.ex, preset: k.preset, id: k.id })), ...LESSONS.flatMap((l) => [...(l.quiz ?? []), ...l.steps.filter((s) => s.try).map((s) => s.try!)].map((q) => ({ ...q, id: l.id })))];
@@ -383,5 +386,53 @@ describe('ear feedback goes home to the tonic', () => {
     }
     // isolated stays available as the harder tier
     expect(ex.EX.E4.gen(ex.exParams('E4', { context: false }), r).sub).toBeUndefined();
+  });
+});
+
+describe('phrase generator: positions, fingering and phrase shape', () => {
+  it('fingers are 1-5, every phrase starts with a finger, levels 1-4 stay inside one five-finger position', async () => {
+    const g = await import('../src/gen'); const { mulberry, midi } = await import('../src/music');
+    for (const lv of [1, 2, 4, 5, 6, 7]) for (let seed = 1; seed <= 2000; seed++) {
+      const p = g.genPhrase(lv, mulberry(seed)), mel = p.staves[0].notes.filter((n: any) => !n.rest);
+      for (const st of p.staves) for (const n of st.notes) for (const f of n.fing ?? []) if (f < 1 || f > 5) throw new Error(`level ${lv} seed ${seed}: finger ${f}`);
+      const firstPlayed = p.staves.map((st: any) => st.notes.find((n: any) => !n.rest)).filter(Boolean);
+      if (lv !== 5 && !firstPlayed.some((n: any) => n.fing?.length)) throw new Error(`level ${lv} seed ${seed}: no starting finger`);
+      if (lv <= 4) { const ms = mel.map((n: any) => midi(n.p[0])); const span = Math.max(...ms) - Math.min(...ms); if (span > 9) throw new Error(`level ${lv} seed ${seed}: span ${span} leaves a five-finger position`); }
+    }
+  });
+  it('8-bar phrases repeat their opening and end the first half away from the tonic', async () => {
+    const g = await import('../src/gen'); const { mulberry, key, midi } = await import('../src/music'); const ps = await import('../src/passage');
+    let halfOff = 0, n = 0;
+    for (let seed = 1; seed <= 500; seed++) {
+      const p = g.genPhrase(4, mulberry(seed), { bars: 8, hand: 'rh' }), bars = ps.measures(p.staves[0].notes, ps.barLen(p.time));
+      const sig = (b: any[]) => b.map((x) => (x.n.rest ? 'r' : x.n.d)).join(',');
+      expect(sig(bars[4])).toBe(sig(bars[0])); expect(sig(bars[5])).toBe(sig(bars[1]));
+      const bar4 = bars[3].map((x: any) => x.n).filter((x: any) => !x.rest), last = bar4[bar4.length - 1].p[0];
+      n++; if (last.l !== key(p.key).tonic.l) halfOff++;
+    }
+    expect(halfOff / n).toBeGreaterThan(0.95);
+  });
+  it('level 5 has no dotted rhythms or 6/8; level 4 uses 2/4 some of the time', async () => {
+    const g = await import('../src/gen'); const { mulberry } = await import('../src/music');
+    let twoFour = 0;
+    for (let seed = 1; seed <= 1500; seed++) {
+      const p5 = g.genPhrase(5, mulberry(seed)); expect(p5.time[1]).toBe(4);
+      for (const st of p5.staves) for (const n of st.notes) if (!n.hidden && [1.5, 0.75, 0.25].includes(n.d)) throw new Error(`seed ${seed}: dotted or sixteenth at level 5`);
+      if (g.genPhrase(4, mulberry(seed)).time[0] === 2) twoFour++;
+    }
+    expect(twoFour).toBeGreaterThan(200);
+  });
+});
+
+describe('keeping going', () => {
+  it('counts bars kept, the longest gap, and rejoining after losing the place', async () => {
+    const g = await import('../src/grade');
+    const exp = Array.from({ length: 16 }, (_, i) => ({ t: i * 500, bar: Math.floor(i / 4) }));   // 4 bars of quarters at 120 bpm
+    const all = exp.map((e) => e.t + 30);
+    expect(g.keptGoing(exp, all, 500)).toMatchObject({ bars: 4, kept: 4, gapBeats: 0 });
+    const stalled = all.filter((t) => t < 4000 || t > 6000);   // nothing in bar 3 (beats 8 to 11)
+    const r = g.keptGoing(exp, stalled, 500);
+    expect(r.kept).toBe(3); expect(r.gapBeats).toBe(4); expect(r.lost).toBe(1); expect(r.rejoined).toBe(1);
+    expect(g.keptGoing(exp, [], 500).kept).toBe(0);
   });
 });

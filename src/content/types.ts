@@ -9,7 +9,9 @@ export type Fig =
   | { sounds: [string, Record<string, number>][]; view?: 'wave' | 'spectrum' | 'env'; seq?: string };
 export interface Step { t: string; fig?: Fig; try?: { ex: string; preset: Record<string, any> } }
 export interface Unlock { ex: string; title: string; preset: Record<string, any> }
-export interface Lesson { id: string; track: 'theory' | 'reading' | 'ear' | 'synth'; level: number; title: string; needs?: string[]; adds?: string[]; fill?: { ex: string; preset: Record<string, any> }; steps: Step[]; unlocks: Unlock[]; quiz?: { ex: string; preset: Record<string, any> }[] }
+/** `late`: a lesson added after people had already moved past its level. It never locks anything: lessons after it
+ * do not wait for it, and its skills do not count toward opening the next level. */
+export interface Lesson { id: string; track: 'theory' | 'reading' | 'ear' | 'synth' | 'rhythm'; level: number; title: string; late?: boolean; needs?: string[]; adds?: string[]; fill?: { ex: string; preset: Record<string, any> }; steps: Step[]; unlocks: Unlock[]; quiz?: { ex: string; preset: Record<string, any> }[] }
 export const s = (t: string, fig?: Fig, tr?: { ex: string; preset: Record<string, any> }): Step => ({ t, fig, try: tr });
 export const tr = (ex: string, preset: Record<string, any> = {}) => ({ ex, preset });
 export const u = (ex: string, title: string, preset: Record<string, any> = {}): Unlock => ({ ex, title, preset });

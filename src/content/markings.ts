@@ -1,0 +1,36 @@
+// The markings printed on real piano music, in one table: the symbol quiz, the lessons, the flash deck and the cheat
+// sheet all read from it. `staff` (when given) is drawn as notation; otherwise `sym` is shown as printed text.
+export interface Marking { id: string; set: 'dyn' | 'tempo' | 'touch' | 'map'; sym: string; staff?: string; name: string; meaning: string }
+export const MARKINGS: Marking[] = [
+  { id: 'pp', set: 'dyn', sym: 'pp', staff: '{pp} B4/4', name: 'pianissimo', meaning: 'very soft' },
+  { id: 'p', set: 'dyn', sym: 'p', staff: '{p} B4/4', name: 'piano', meaning: 'soft' },
+  { id: 'mp', set: 'dyn', sym: 'mp', staff: '{mp} B4/4', name: 'mezzo piano', meaning: 'moderately soft' },
+  { id: 'mf', set: 'dyn', sym: 'mf', staff: '{mf} B4/4', name: 'mezzo forte', meaning: 'moderately loud' },
+  { id: 'f', set: 'dyn', sym: 'f', staff: '{f} B4/4', name: 'forte', meaning: 'loud' },
+  { id: 'ff', set: 'dyn', sym: 'ff', staff: '{ff} B4/4', name: 'fortissimo', meaning: 'very loud' },
+  { id: 'cresc', set: 'dyn', sym: 'cresc.  (or an opening hairpin <)', name: 'crescendo', meaning: 'gradually louder' },
+  { id: 'dim', set: 'dyn', sym: 'dim.  or  decresc.  (or a closing hairpin >)', name: 'diminuendo', meaning: 'gradually softer' },
+  { id: 'largo', set: 'tempo', sym: 'Largo', name: 'Largo', meaning: 'very slow and broad' },
+  { id: 'adagio', set: 'tempo', sym: 'Adagio', name: 'Adagio', meaning: 'slow' },
+  { id: 'andante', set: 'tempo', sym: 'Andante', name: 'Andante', meaning: 'at a walking pace' },
+  { id: 'moderato', set: 'tempo', sym: 'Moderato', name: 'Moderato', meaning: 'at a moderate speed' },
+  { id: 'allegro', set: 'tempo', sym: 'Allegro', name: 'Allegro', meaning: 'fast and lively' },
+  { id: 'presto', set: 'tempo', sym: 'Presto', name: 'Presto', meaning: 'very fast' },
+  { id: 'rit', set: 'tempo', sym: 'rit.', name: 'ritardando', meaning: 'gradually slower' },
+  { id: 'accel', set: 'tempo', sym: 'accel.', name: 'accelerando', meaning: 'gradually faster' },
+  { id: 'atempo', set: 'tempo', sym: 'a tempo', name: 'a tempo', meaning: 'back to the original speed' },
+  { id: 'ferm', set: 'touch', sym: 'fermata', staff: 'B4/4^', name: 'fermata (pause)', meaning: 'hold the note longer than written' },
+  { id: 'stacc', set: 'touch', sym: 'staccato', staff: 'B4/2! B4/2!', name: 'staccato', meaning: 'short and detached' },
+  { id: 'accent', set: 'touch', sym: 'accent', staff: 'B4/2> B4/2', name: 'accent', meaning: 'play this note louder' },
+  { id: 'ten', set: 'touch', sym: 'tenuto', staff: 'B4/2_ B4/2_', name: 'tenuto', meaning: 'hold the note for its full length, slightly leaning on it' },
+  { id: 'slur', set: 'touch', sym: 'slur', staff: '(C5 B4 A4 G4)', name: 'slur (legato)', meaning: 'smoothly connected, different notes under one curve' },
+  { id: 'tie', set: 'touch', sym: 'tie', staff: 'B4/2~ B4/2', name: 'tie', meaning: 'two notes of the same pitch joined into one longer sound' },
+  { id: 'repeat', set: 'map', sym: 'repeat signs', staff: '|: C5 D5 E5 C5 :|', name: 'repeat signs', meaning: 'play the music between the signs twice' },
+  { id: 'endings', set: 'map', sym: '1.  2.  (bracketed endings)', name: '1st and 2nd endings', meaning: 'play ending 1 the first time, skip to ending 2 the second time' },
+  { id: 'dcfine', set: 'map', sym: 'D.C. al Fine', name: 'Da Capo al Fine', meaning: 'go back to the beginning and stop at Fine' },
+  { id: 'dscoda', set: 'map', sym: 'D.S. al Coda', name: 'Dal Segno al Coda', meaning: 'go back to the sign (𝄋), then jump to the Coda (𝄌) when told' },
+  { id: 'fine', set: 'map', sym: 'Fine', name: 'Fine', meaning: 'the end (when you have come back with D.C. or D.S.)' },
+  { id: 'coda', set: 'map', sym: '𝄌  Coda', name: 'Coda', meaning: 'the ending section you jump to' },
+  { id: '8va', set: 'map', sym: '8va - - -', name: 'ottava', meaning: 'play an octave higher than written' },
+];
+export const MARK_SETS: Record<Marking['set'], string> = { dyn: 'Loud and soft', tempo: 'Speed words', touch: 'Touch', map: 'Road map' };

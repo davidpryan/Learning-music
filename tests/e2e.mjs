@@ -37,7 +37,7 @@ await clickText('Next'); check('input step', await has('How will you answer?'));
 await clickText('Next'); await clickText('Next'); check('placement step', await has('Already know some theory?'));
 await clickText('Start learning');
 check('home shows', await has("Start today's session")); await shot('03-home');
-for (const [tab, expect] of [['Learn', '72 lessons'], ['Practice', 'All 27 exercises'], ['Play', 'Games count as practice'], ['Progress', 'Weak spots'], ['Home', 'day streak']]) { await clickText(tab, '.tabbar button'); check('tab ' + tab, await has(expect)); await shot('tab-' + tab); }
+for (const [tab, expect] of [['Learn', 'lessons in four tracks'], ['Practice', 'All 27 exercises'], ['Play', 'Games count as practice'], ['Progress', 'Weak spots'], ['Home', 'day streak']]) { await clickText(tab, '.tabbar button'); check('tab ' + tab, await has(expect)); await shot('tab-' + tab); }
 
 // a full lesson: 1.3 needs 1.1 and 1.2 first, so walk 1.1
 await clickText('Learn', '.tabbar button'); await clickText('Pitch and the keyboard'); check('lesson sheet', await has('Start lesson')); await clickText('Start lesson');
@@ -56,7 +56,7 @@ await clickText('Continue');
 // every exercise opens and asks a question
 await clickText('Practice', '.tabbar button');
 const exNames = await page.evaluate(() => [...document.querySelectorAll('.node b')].map((b) => b.textContent));
-check('27 exercises listed', exNames.length === 27, String(exNames.length));
+check('32 exercises listed', exNames.length === 32, String(exNames.length));
 for (const name of exNames) {
   await clickText(name, '.node'); const sheet = await has('Start'); await clickText('Start', '.sheet .btn.primary');
   await new Promise((r) => setTimeout(r, 350));

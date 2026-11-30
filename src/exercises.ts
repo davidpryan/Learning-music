@@ -3,10 +3,11 @@ import {
   Rng, Pitch, P, midi, pc, di, fromDi, label, pname, pretty, addInterval, IVS, ivLong, intervalName, SCALES, scale, key, Key, allKeys, keyLabel,
   QUAL, INV, chordTones, chordSym, diatonic, rnMap, voicing, DEG, SOLF, pick, rint, shuffle, enharmonicLabel, isBlack, LETTERS,
 } from './music';
-import { Passage, PNote, onsets } from './passage';
+import { Passage, PNote, onsets, parseNotes } from './passage';
 import type { ScoreSpec } from './notation';
 import { playSeq, SeqEv, Timbre, click, playNote, now } from './audio';
 import { genPhrase, genRhythm, LEVELS, patterns } from './gen';
+import { MARKINGS, MARK_SETS } from './content/markings';
 import { PIECES } from './content/pieces';
 import { get } from './store';
 
@@ -17,11 +18,17 @@ export interface MatchCheck { say: string; test: (p: Record<string, number>) => 
 export type Answer =
   | { kind: 'steps'; steps: number[][]; octaveFree: boolean; bass?: boolean; alt?: Slot[] }
   | { kind: 'slots'; slots: Slot[] }
-  | { kind: 'rhythm'; passage: Passage; tempo: number; visual: boolean }
-  | { kind: 'perform'; passage: Passage; expect?: Passage; tempo: number; tempoKey?: string }
+  | ({ kind: 'rhythm'; passage: Passage; tempo: number; visual: boolean } & PerfOpts)
+  | ({ kind: 'perform'; passage: Passage; expect?: Passage; tempo: number; tempoKey?: string } & PerfOpts)
   | { kind: 'match'; target: Record<string, number>; start: Record<string, number>; ctls: string[]; seq: string; view: 'wave' | 'spectrum' | 'env' | 'none'; showTarget: boolean; tolK: number; checks?: MatchCheck[]; example?: boolean; limit?: Record<string, number> }
   | { kind: 'pattern'; target: (number | null)[]; pitches: number[]; base: number; patch: Record<string, number>; stepSec: number }
   | { kind: 'panel'; skin: 'row' | 'sliders' | 'menu'; ctls: string[]; labels: Record<string, string>; target: string; up: boolean; start: Record<string, number>; seq: string };
+/**
+ * Options for at-tempo exercises. `backing`: music the app plays along (beats from the first note). `clicks`: which
+ * metronome clicks sound after the count-in (all, beats 2 and 4, beat 1 only, every other bar, none). `listen`: play
+ * the rhythm first (default for rhythms with no notation). `pads`: two tap pads, left hand and right hand.
+ */
+export interface PerfOpts { backing?: SeqEv[]; clicks?: 'all' | '24' | '1' | 'gaps' | 'none'; listen?: boolean; pads?: boolean }
 export interface Question {
   prompt: string; sub?: string; score?: ScoreSpec; viz?: VizSpec; kb?: number[]; play?: () => number;
   answer: Answer; item: string; explain: string; reveal?: ScoreSpec; kbRange?: [number, number];
@@ -29,7 +36,7 @@ export interface Question {
   after?: (ok: boolean, given?: string[]) => number | void;
 }
 export interface ParamDef { key: string; label: string; type: 'multi' | 'select' | 'bool' | 'num'; options?: [string | number, string][]; min?: number; max?: number; step?: number }
-export interface ExDef { id: string; name: string; track: 'theory' | 'reading' | 'ear' | 'synth'; blurb: string; target: number; params: ParamDef[]; defaults: Record<string, any>; gen: (p: any, r: Rng) => Question }
+export interface ExDef { id: string; name: string; track: 'theory' | 'rhythm' | 'reading' | 'ear' | 'synth'; blurb: string; target: number; params: ParamDef[]; defaults: Record<string, any>; gen: (p: any, r: Rng) => Question }
 
 // ---------- helpers ----------
 type Clef = 'treble' | 'bass';
@@ -281,12 +288,13 @@ def({
 // ---------- reading ----------
 def({
   id: 'R1', name: 'Rhythm reading', track: 'reading', blurb: 'A notated rhythm: tap it with the metronome.', target: 0,
-  params: [{ key: 'level', label: 'Rhythm vocabulary', type: 'select', options: LEVEL_OPTS(1, 6) }, { key: 'bars', label: 'Bars', type: 'select', options: [[2, '2'], [4, '4'], [8, '8']] }, { key: 'time', label: 'Time signature', type: 'select', options: [['4/4', '4/4'], ['3/4', '3/4'], ['6/8', '6/8']] }, { key: 'tempo', label: 'Tempo (0 = adaptive)', type: 'num', min: 0, max: 160, step: 4 }],
-  defaults: { level: 3, bars: 4, time: '4/4', tempo: 0 },
+  params: [{ key: 'level', label: 'Rhythm vocabulary', type: 'select', options: [...LEVEL_OPTS(1, 6), [8, 'Triplets']] }, { key: 'bars', label: 'Bars', type: 'select', options: [[2, '2'], [4, '4'], [8, '8']] }, { key: 'time', label: 'Time signature', type: 'select', options: [['4/4', '4/4'], ['3/4', '3/4'], ['2/4', '2/4'], ['2/2', '2/2 (cut time)'], ['6/8', '6/8'], ['12/8', '12/8']] }, { key: 'swing', label: 'Swing the eighths', type: 'bool' }, { key: 'clicks', label: 'Metronome after the count-in', type: 'select', options: [['all', 'Every beat'], ['24', 'Beats 2 and 4'], ['1', 'Beat 1 only'], ['gaps', 'Every other bar'], ['none', 'None']] }, { key: 'tempo', label: 'Tempo (0 = adaptive)', type: 'num', min: 0, max: 160, step: 4 }],
+  defaults: { level: 3, bars: 4, time: '4/4', tempo: 0, swing: false, clicks: 'all' },
   gen(p, r) {
     const time = String(p.time).split('/').map(Number) as [number, number], lv = Math.max(p.level, time[1] === 8 ? 5 : time[0] === 3 ? 2 : 1);
-    const passage: Passage = { key: 'C', time, tempo: p.tempo || 66, staves: [{ clef: 'percussion', notes: genRhythm(lv, r, p.bars, time) }] };
-    return { prompt: 'Tap this rhythm', sub: 'Scan it, then tap after the count-in', answer: { kind: 'rhythm', passage, tempo: p.tempo || 0, visual: true }, item: `rhythm:${lv}`, explain: 'Rhythm reading' };
+    const passage: Passage = { key: 'C', time, tempo: p.tempo || (time[1] === 2 ? 56 : 66), swing: p.swing || undefined, staves: [{ clef: 'percussion', notes: genRhythm(time[1] === 8 ? 5 : lv, r, p.bars, time) }] };
+    const sub = p.clicks && p.clicks !== 'all' ? 'The click fades after the count-in: keep the beat yourself' : 'Scan it, then tap after the count-in';
+    return { prompt: p.swing ? 'Tap this rhythm, swung' : 'Tap this rhythm', sub, answer: { kind: 'rhythm', passage, tempo: p.tempo || 0, visual: true, clicks: p.clicks }, item: `rhythm:${lv}${p.swing ? ':sw' : ''}`, explain: 'Rhythm reading' };
   },
 });
 const readQ = (passage: Passage, p: any, level: number, prompt: string, expect?: Passage): Question => ({
@@ -544,9 +552,89 @@ def({
     };
   },
 });
+def({
+  id: 'T13', name: 'Score markings', track: 'theory', blurb: 'A marking from real sheet music: what does it tell you to do?', target: 6000,
+  params: [{ key: 'sets', label: 'Markings', type: 'multi', options: (Object.entries(MARK_SETS) as [string, string][]) }, { key: 'reverse', label: 'Show the meaning, pick the marking', type: 'bool' }],
+  defaults: { sets: ['dyn'], reverse: false },
+  gen(p, r) {
+    const pool = MARKINGS.filter((m) => (p.sets as string[]).includes(m.set)), m = pick(r, pool);
+    const others = shuffle(r, pool.filter((x) => x.id !== m.id)).slice(0, 3), choices = shuffle(r, [m, ...others]);
+    const score = !p.reverse && m.staff ? free(parseNotes(m.staff)) : undefined;
+    return p.reverse
+      ? { prompt: `Which marking means "${m.meaning}"?`, answer: { kind: 'slots', slots: [{ label: 'Marking', choices: choices.map((x) => x.name), value: m.name }] }, item: 'mk:' + m.id, explain: `${m.name}: ${m.meaning}` }
+      : { prompt: score ? 'What does the marking on this music mean?' : `What does “${m.sym}” mean?`, score, answer: { kind: 'slots', slots: [{ label: 'Meaning', choices: choices.map((x) => x.meaning), value: m.meaning }] }, item: 'mk:' + m.id, explain: `${m.name}: ${m.meaning}` };
+  },
+});
+// ---------- the Rhythm track ----------
+/** One-beat rhythm cells, read as whole words (as Takadimi and count-by-beat methods teach). Durations in beats; negative = rest. */
+export const CELLS: { id: string; d: number[]; count: string }[] = [
+  { id: 'q', d: [1], count: '1' }, { id: 'ee', d: [0.5, 0.5], count: '1 &' }, { id: 'ssss', d: [0.25, 0.25, 0.25, 0.25], count: '1 e & a' },
+  { id: 'ess', d: [0.5, 0.25, 0.25], count: '1 & a' }, { id: 'sse', d: [0.25, 0.25, 0.5], count: '1 e &' }, { id: 'ses', d: [0.25, 0.5, 0.25], count: '1 e (&) a' },
+  { id: 'des', d: [0.75, 0.25], count: '1 (e &) a' }, { id: 're', d: [-0.5, 0.5], count: '(1) &' }, { id: 'trip', d: [1 / 3, 1 / 3, 1 / 3], count: '1-trip-let' }, { id: 'qr', d: [-1], count: '(1)' },
+];
+const cellNotes = (c: { d: number[] }): PNote[] => c.d.map((d) => (d < 0 ? { p: [], d: -d, rest: true } : { p: [P('B4')], d, tup: Math.abs(d - 1 / 3) < 1e-6 || undefined }));
+const percP = (notes: PNote[], time: [number, number] = [1, 4]): ScoreSpec => ({ passage: { key: 'C', time, tempo: 80, free: true, staves: [{ clef: 'percussion', notes }] }, showTime: false });
+def({
+  id: 'R7', name: 'Keep the beat', track: 'rhythm', blurb: 'Music plays: tap the beat. No notation, just the pulse.', target: 0,
+  params: [{ key: 'feel', label: 'Music', type: 'select', options: [['chords', 'Chords on every beat, with a click'], ['melody', 'A melody, no click after the count-in'], ['offbeat', 'Off-beat chords, no click']] }, { key: 'bars', label: 'Bars', type: 'select', options: [[4, '4'], [8, '8']] }, { key: 'time', label: 'Time', type: 'select', options: [['4/4', '4/4'], ['3/4', '3/4']] }, { key: 'tempo', label: 'Tempo', type: 'num', min: 50, max: 140, step: 4 }],
+  defaults: { feel: 'chords', bars: 4, time: '4/4', tempo: 84 },
+  gen(p, r) {
+    const time = String(p.time).split('/').map(Number) as [number, number], bl = time[0], k = key(pick(r, ['C', 'G', 'F']));
+    const prog = [0, 3, 4, 0, 5, 3, 4, 0].slice(0, p.bars).map((d) => voicing(diatonic(k, d)));
+    const backing: SeqEv[] = [];
+    if (p.feel === 'melody') { const mel = genPhrase(4, r, { key: k.name, time, bars: p.bars, hand: 'rh', mode: 'five' }); onsets(mel).forEach((o) => backing.push({ t: o.t, d: o.d * 0.95, midis: o.midis })); prog.forEach((c, b) => backing.push({ t: b * bl, d: bl * 0.95, midis: [c[0] - 12] })); }
+    else prog.forEach((c, b) => { for (let i = 0; i < bl; i++) backing.push({ t: b * bl + i + (p.feel === 'offbeat' ? 0.5 : 0), d: p.feel === 'offbeat' ? 0.4 : 0.9, midis: i === 0 && p.feel !== 'offbeat' ? c : c.slice(1) }); if (p.feel === 'offbeat') backing.push({ t: b * bl, d: bl * 0.9, midis: [c[0] - 12] }); });
+    const passage: Passage = { key: 'C', time, tempo: p.tempo, staves: [{ clef: 'percussion', notes: Array.from({ length: p.bars * bl }, () => ({ p: [P('B4')], d: 1 })) }] };
+    return { prompt: 'Tap the beat', sub: p.feel === 'chords' ? 'Tap along with each beat of the music' : 'After the count-in there is no click: find the beat in the music and keep it', answer: { kind: 'rhythm', passage, tempo: p.tempo, visual: false, listen: false, backing, clicks: p.feel === 'chords' ? 'all' : 'none' }, item: `beat:${p.feel}`, explain: 'Keeping the beat' };
+  },
+});
+def({
+  id: 'R8', name: 'Beat cells', track: 'rhythm', blurb: 'A one-beat rhythm: name how it is counted, or pick it by ear.', target: 5000,
+  params: [{ key: 'cells', label: 'Cells', type: 'multi', options: CELLS.map((c) => [c.id, c.count] as [string, string]) }, { key: 'way', label: 'Question', type: 'select', options: [['see', 'See it, name the counting'], ['hear', 'Hear it, pick the notation']] }],
+  defaults: { cells: ['q', 'ee', 'ssss', 'ess', 'sse'], way: 'see' },
+  gen(p, r) {
+    const pool = CELLS.filter((c) => (p.cells as string[]).includes(c.id)), c = pick(r, pool), opts = shuffle(r, [c, ...shuffle(r, pool.filter((x) => x.id !== c.id)).slice(0, 3)]);
+    if (p.way === 'hear') {
+      const os = c.d.reduce((acc: number[], d, i) => { const t = c.d.slice(0, i).reduce((a, x) => a + Math.abs(x), 0); if (d > 0) acc.push(t); return acc; }, []);
+      return { prompt: 'Which one-beat rhythm do you hear?', sub: 'Two clicks set the beat, then the rhythm sounds on the next beat',
+        play: () => { const spb = 60 / 72, t0 = now() + 0.15; for (let i = 0; i < 4; i++) click(t0 + i * spb, i === 0); os.forEach((t) => playNote(79, t0 + (2 + t) * spb, 0.15, 'piano', 0.85, true)); return 4 * spb + 0.3; },
+        answer: { kind: 'slots', slots: [{ label: 'Rhythm', choices: opts.map((x) => x.count), value: c.count, scores: opts.map((x) => percP(cellNotes(x))) }] }, item: 'cellh:' + c.id, explain: `Counted ${c.count}` };
+    }
+    return { prompt: 'How do you count this beat?', score: percP(cellNotes(c)), answer: { kind: 'slots', slots: [{ label: 'Counting', choices: opts.map((x) => x.count), value: c.count }] }, item: 'cell:' + c.id, explain: `${c.count}${c.d.some((d) => d < 0) ? ' (the bracketed count is silent)' : ''}` };
+  },
+});
+def({
+  id: 'R9', name: 'Two-hand rhythm', track: 'rhythm', blurb: 'Two rhythm lines at once: left hand taps the lower, right hand the upper.', target: 0,
+  params: [{ key: 'level', label: 'Rhythm vocabulary', type: 'select', options: [[1, 'Quarters and halves'], [2, 'With rests'], [3, 'With eighths'], [9, '3 against 2']] }, { key: 'bars', label: 'Bars', type: 'select', options: [[2, '2'], [4, '4']] }, { key: 'tempo', label: 'Tempo (0 = adaptive)', type: 'num', min: 0, max: 140, step: 4 }],
+  defaults: { level: 1, bars: 2, tempo: 0 },
+  gen(p, r) {
+    const time: [number, number] = [4, 4];
+    let rh: PNote[], lh: PNote[];
+    if (p.level === 9) { rh = Array.from({ length: p.bars * 4 }, () => cellNotes(CELLS[8])).flat(); lh = Array.from({ length: p.bars * 8 }, () => ({ p: [P('B4')], d: 0.5 })); }
+    else { rh = genRhythm(p.level, r, p.bars, time); lh = genRhythm(Math.max(1, p.level - 1), r, p.bars, time); for (let i = 0; i < 8 && JSON.stringify(lh) === JSON.stringify(rh); i++) lh = genRhythm(1, r, p.bars, time); }
+    const as = (ns: PNote[], pitch: string) => ns.map((n) => (n.rest ? n : { ...n, p: [P(pitch)] }));
+    const passage: Passage = { key: 'C', time, tempo: p.tempo || 60, staves: [{ clef: 'percussion', notes: as(rh, 'C5') }, { clef: 'percussion', notes: as(lh, 'C3') }] };
+    return { prompt: p.level === 9 ? 'Three against two: right hand triplets, left hand eighths' : 'Tap both lines: left hand the lower line, right hand the upper', sub: 'Use the two pads, two MIDI keys (low and high), or keys A and J', answer: { kind: 'perform', passage, tempo: p.tempo || 0, tempoKey: 'rh2:' + p.level, pads: true }, item: `rh2:${p.level}`, explain: 'Two-hand rhythm' };
+  },
+});
+def({
+  id: 'E10', name: 'Rushing or dragging?', track: 'rhythm', blurb: 'A short passage: does it hold its tempo, speed up or slow down?', target: 8000,
+  params: [{ key: 'amount', label: 'Change', type: 'select', options: [[0.16, 'Obvious (16%)'], [0.09, 'Clear (9%)'], [0.05, 'Subtle (5%)']] }],
+  defaults: { amount: 0.16 },
+  gen(p, r) {
+    const kind = pick(r, ['steady', 'rush', 'drag']), mel = genPhrase(2, r, { key: 'C', hand: 'rh', bars: 4, time: [4, 4] }), os = onsets(mel);
+    const answer = { steady: 'Steady', rush: 'Rushing (speeding up)', drag: 'Dragging (slowing down)' } as Record<string, string>;
+    // the tempo drifts smoothly through the passage; the first bar is always on tempo so there is a reference
+    const at = (beat: number) => { const f = Math.max(0, (beat - 4) / 12); return kind === 'steady' ? 1 : kind === 'rush' ? 1 - p.amount * f : 1 + p.amount * f; };
+    const time = (beat: number) => { let s = 0; for (let b = 0; b < beat; b += 0.25) s += 0.25 * at(b); return s; };
+    return { prompt: 'Does this keep a steady tempo?', sub: 'Listen to the beat after the first bar',
+      play: () => { const spb = 60 / 96, t0 = now() + 0.15; os.forEach((o) => o.midis.forEach((m) => playNote(m, t0 + time(o.t) * spb, Math.max(0.15, o.d * 0.9 * spb), 'piano', 0.7, true))); for (let b = 0; b < 16; b++) playNote(48, t0 + time(b) * spb, 0.25 * spb, 'piano', 0.35, true); return time(16) * spb + 0.4; },
+      answer: { kind: 'slots', slots: [{ label: 'Tempo', choices: ['Steady', 'Rushing (speeding up)', 'Dragging (slowing down)'], value: answer[kind] }] }, item: 'drift:' + kind, explain: answer[kind] };
+  },
+});
 export const EX_LIST = Object.values(EX);
 /** How an exercise is answered: 'choices' only, 'play' only, or 'either' (play it or pick from choices). */
 export const answerStyle = (id: string): 'choices' | 'play' | 'either' =>
-  ['T2', 'T3', 'T4', 'T5', 'T6', 'T9', 'T11', 'E1', 'E4', 'E5'].includes(id) ? 'choices' : ['T1', 'E3', 'E7', 'E8', 'E9'].includes(id) ? 'either' : 'play';
+  ['T2', 'T3', 'T4', 'T5', 'T6', 'T9', 'T11', 'T13', 'R8', 'E1', 'E4', 'E5', 'E10'].includes(id) ? 'choices' : ['T1', 'E3', 'E7', 'E8', 'E9'].includes(id) ? 'either' : 'play';
 export const exParams = (id: string, preset: Record<string, any> = {}) => ({ ...EX[id].defaults, ...preset });
 export { LEVELS, shuffle };
