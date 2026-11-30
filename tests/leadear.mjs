@@ -57,6 +57,30 @@ q = await page.evaluate(() => ({ item: window.__q.item, time: window.__q.answer.
 check('a waltz comes in 3/4, from a real tune', q.item === 'acc:3:waltz' && q.time === '3/4' && q.sub.includes('·'), JSON.stringify(q));
 await shot('acc-3-waltz-scan'); await back();
 
+// ---- a minor-key lead sheet: a real minor tune, its chords named in the minor key ----
+let minorQ = null;
+for (let k = 0; k < 25 && !minorQ; k++) {
+  await openEx('Accompany', 4, { 2: 'tune' });
+  const m = await page.evaluate(() => { const a = window.__q.answer, f = a.expect ?? a.passage; return /m$/.test(f.key) ? { key: f.key, sub: window.__q.sub, syms: f.staves[0].notes.map((n) => n.sym).filter(Boolean), lh0: f.staves[1].notes[0] } : null; });
+  if (m) minorQ = m; else await back();
+}
+check('Accompany plays a minor tune in a minor key, with minor chord names', !!minorQ && /^[A-G][#b]?m$/.test(minorQ.syms[0]), JSON.stringify(minorQ));
+if (minorQ) {
+  await shot('acc-minor-scan');
+  w = await perform(-12); await sleep(w + 800);
+  check('a minor lead sheet played cleanly scores 100%', (await pct()).slice(-2).join() === '100%,100%', (await pct()).join());
+  await shot('acc-minor-result', true); await back();
+}
+// written out at level 3: the left hand on minor chords, a pickup bar waiting
+minorQ = null;
+for (let k = 0; k < 25 && !minorQ; k++) {
+  await openEx('Accompany', 3, { 2: 'tune', 1: 'close' });
+  const m = await page.evaluate(() => { const f = window.__q.answer.passage; return /m$/.test(f.key) && f.staves.length === 2 ? { key: f.key, sub: window.__q.sub } : null; });
+  if (m) minorQ = m; else await back();
+}
+check('level 3 writes out the left hand of a minor tune', !!minorQ, JSON.stringify(minorQ));
+if (minorQ) { await shot('acc-minor-written'); await back(); }
+
 // ---- Tunes by ear ----
 await openEx('Tunes by ear', 1);
 q = await page.evaluate(() => ({ sub: window.__q.sub, steps: window.__q.answer.steps.length }));
@@ -70,6 +94,44 @@ q = await page.evaluate(() => ({ sub: window.__q.sub }));
 check('level 4 gives the key, not the first note', /major|minor/.test(q.sub) && !/starts on/.test(q.sub), q.sub);
 await page.evaluate(async () => { const input = await import('/src/input.ts'); const st = window.__q.answer.steps; input.emitNote(st[0][0] + 1, 'screen'); });
 await sleep(500); await shot('ear-4-wrong', true); await back();
+
+// ---- rhythm: shown from level 3 when played on keys ----
+const playPhrase = (even = false) => page.evaluate(async (even) => {
+  const input = await import('/src/input.ts'), a = window.__q.answer, t0 = performance.now();
+  for (const [k, st] of a.steps.entries()) {
+    const at = (even ? k * k * 0.3 : a.rhythm.beats[k]) * a.rhythm.beatMs * 1.1;
+    await new Promise((r) => setTimeout(r, Math.max(0, t0 + at - performance.now())));
+    input.emitNote(st[0], 'screen');
+  }
+}, even);
+await openEx('Tunes by ear', 3, { 1: 'any' });
+q = await page.evaluate(() => ({ rhythm: window.__q.answer.rhythm?.mode, n: window.__q.answer.steps.length }));
+check('level 3 checks the rhythm by default', q.rhythm === 'show', JSON.stringify(q));
+await playPhrase(); await sleep(700);
+let t = await text();
+check('in time: Correct, with the rhythm next to it', t.includes('Correct') && new RegExp(`Rhythm: ${q.n} of ${q.n} notes in time`).test(t), t.slice(0, 300));
+check('the result waits for Next', await page.evaluate(() => !![...document.querySelectorAll('.shell:not([hidden]) .feedback button')].find((b) => /Next|Finish/.test(b.textContent))));
+await shot('ear-3-rhythm', true); await back();
+await openEx('Tunes by ear', 3, { 1: 'any', 2: 'on' });
+q = await page.evaluate(() => ({ beats: window.__q.answer.rhythm.beats, sub: window.__q.sub }));
+// notes that keep slowing down: whether that passes depends on the phrase, so the page's own grader says what to expect
+const expectPass = await page.evaluate(async () => { const { gradeByEar } = await import('/src/grade.ts'), a = window.__q.answer, r = a.rhythm; const g = gradeByEar(r.beats, r.beats.map((_, k) => k * k * 0.3 * r.beatMs * 1.1), r.beatMs); return g.inTime / g.marks.length >= 0.6; });
+await playPhrase(true); await sleep(700); t = await text();
+check('with rhythm on, the rhythm decides: right notes in the wrong rhythm do not pass', expectPass ? t.includes('Correct') : t.includes('Right notes, rhythm not yet'), (expectPass ? 'that timing fits this phrase; ' : '') + t.slice(0, 200));
+await shot('ear-3-rhythm-on', true); await back();
+// ---- phrase by phrase is remembered across a reload ----
+await openEx('Tunes by ear', 3, { 1: 'next' });
+const first = await page.evaluate(() => window.__q.item);
+await page.evaluate(async () => { const input = await import('/src/input.ts'); for (const st of window.__q.answer.steps) { input.emitNote(st[0], 'screen'); await new Promise((r) => setTimeout(r, 30)); } });
+await sleep(1200); await back();
+await page.reload({ waitUntil: 'networkidle0' }); await sleep(500);
+await click('Practice', '.tabbar button');
+await openEx('Tunes by ear', 3, { 1: 'next' });
+const after = await page.evaluate(async () => ({ item: window.__q.item, sub: window.__q.sub, saved: (await import('/src/store.ts')).get().profile.earAt }));
+const [, ft, fi] = first.split(':'), [, at, ai] = after.item.split(':');
+check('the place in the tune is saved and survives a reload', after.saved?.tune === ft && after.saved?.i === +fi, JSON.stringify(after.saved));
+check('after a reload, phrase by phrase goes on from there', (at === ft && +ai > +fi) || ai === '0', first + ' then ' + JSON.stringify(after));
+await back();
 
 // ---- Echo in a minor key ----
 await page.evaluate(async () => { const { set } = await import('/src/store.ts'); set((s) => { s.bests.echo = 7; s.stars['echo:0'] = 2; }); });

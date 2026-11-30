@@ -8,7 +8,7 @@ import { freshSeed } from '../gen';
 import { Score } from '../notation';
 import { onNote } from '../input';
 import { stopAll, playSeq, sfx, audioState } from '../audio';
-import { matchStep } from '../grade';
+import { matchStep, gradeByEar, byEarText, MARK_COLOR, Mark } from '../grade';
 import { record, isWeakItem } from '../sched';
 import { pickFresh, forget } from '../pick';
 import { get, set, useS, InputMode } from '../store';
@@ -42,6 +42,8 @@ export function Runner(p: RunnerProps) {
   const [i, setI] = useState(0), [tryN, setTryN] = useState(0);
   const [q, setQ] = useState<Question>(() => p.question ?? makeQ(p.items[0], 0, p.seedBase));
   const [res, setRes] = useState<null | { ok: boolean; xp: number }>(null), [hint, setHint] = useState(false), [heard, setHeard] = useState(false);
+  /** The rhythm of a phrase played back by ear, when it was checked. */
+  const [rhy, setRhy] = useState<null | ByEar>(null);
   const R = useRef({ t0: performance.now(), correct: 0, timer: null as any, done: false });
   const item = p.items[i % p.items.length], a = q.answer;
   const isPerf = a.kind === 'rhythm' || a.kind === 'perform';
@@ -62,13 +64,14 @@ export function Runner(p: RunnerProps) {
   const next = () => {
     clearTimeout(R.current.timer); stopAll();
     if (i + 1 >= p.count) { if (!R.current.done) { R.current.done = true; p.onDone({ correct: R.current.correct, total: p.count }); } return; }
-    setI(i + 1); setQ(makeQ(p.items[(i + 1) % p.items.length], i + 1, p.seedBase)); setRes(null); setHint(false); setTryN(0);
+    setI(i + 1); setQ(makeQ(p.items[(i + 1) % p.items.length], i + 1, p.seedBase)); setRes(null); setHint(false); setTryN(0); setRhy(null);
   };
   const finish = (ok: boolean, used: string = mode, x?: PerfExtra, given?: string[]) => {
     if (res) return;
     const ms = Math.max(0, performance.now() - R.current.t0);
     // with play-along on (another hand, a loop, Wait for me) the pass is practice: it does not review the skill
     const xp = record({ skillId: x?.along ? undefined : item.skillId, ex: item.ex, ctx: p.ctx, correct: ok, ms, input: used, hinted: hint, pp: x?.pp, rp: x?.rp, item: q.item, combo: p.combo });
+    try { q.answered?.(ok); } catch { /* bookkeeping only */ }
     if (ok) sfx(isPerf ? 'win' : 'ok');
     if (ok) R.current.correct++;
     // a miss always sounds the right answer
@@ -77,7 +80,8 @@ export function Runner(p: RunnerProps) {
     else if (!ok && a.kind === 'steps') { stopAll(); try { playSeq(a.steps.map((st, k) => ({ t: k * 0.55, d: 0.55, midis: st })), 60, settings.timbre, 0.25, false); } catch { /* no audio yet */ } }
     setRes({ ok, xp }); p.onAnswer?.(ok, q, x);
     if (p.auto) R.current.timer = setTimeout(next, isPerf ? 1800 : ok ? 650 : 1300);
-    else if (ok && !isPerf) R.current.timer = setTimeout(next, 800 + Math.min(4, afterSec) * 1000);   // time to hear the resolution
+    // with a rhythm result there is something to read, so Next waits for a tap
+    else if (ok && !isPerf && !x) R.current.timer = setTimeout(next, 800 + Math.min(4, afterSec) * 1000);   // time to hear the resolution
   };
   const retry = () => { setRes(null); setTryN(tryN + 1); };
 
@@ -108,7 +112,7 @@ export function Runner(p: RunnerProps) {
           {!p.bare && <InputSwitch choice={hasAlt} />}
           {mode === 'choice' && a.alt
             ? <SlotsArea key={`s${i}`} slots={a.alt} done={!!res} hint={hint} onFinish={(ok, g) => finish(ok, 'choice', undefined, g)} />
-            : <StepsArea key={`k${i}`} q={q} a={a} mode={mode} done={!!res} ok={res?.ok} labels={hint || undefined} onFinish={finish} />}
+            : <StepsArea key={`k${i}`} q={q} a={a} mode={mode} done={!!res} ok={res?.ok} labels={hint || undefined} onFinish={(ok, used, r) => { setRhy(r ?? null); finish(ok, used, r ? { pp: 1, rp: r.pct } : undefined); }} />}
         </>
       )}
       {a.kind === 'match' && <MatchArea key={`m${i}`} q={q} a={a} done={!!res} ok={res?.ok} hint={hint} onHint={() => setHint(true)} onFinish={(ok) => finish(ok, 'synth')} />}
@@ -126,10 +130,10 @@ export function Runner(p: RunnerProps) {
       {res && (
         <div className={'feedback run-foot ' + (res.ok ? 'ok' : 'bad')} role="status" aria-live="polite">
           <Icon name={res.ok ? 'check' : 'x'} />
-          <div className="txt">{isPerf ? (res.ok ? 'Passed' : `Not yet: aim for ${Math.round(CFG.phrasePass * 100)}% on both`) : res.ok ? 'Correct' : 'Not quite'}{!isPerf && <span>{q.explain}</span>}</div>
+          <div className="txt">{isPerf ? (res.ok ? 'Passed' : `Not yet: aim for ${Math.round(CFG.phrasePass * 100)}% on both`) : res.ok ? 'Correct' : rhy ? 'Right notes, rhythm not yet' : 'Not quite'}{!isPerf && <span>{q.explain}</span>}{rhy && <span className="rhythm-line">{rhy.text} <Dots marks={rhy.marks} /></span>}</div>
           {res.ok && res.xp > 0 && <span className="chip ok" aria-label={`${res.xp} experience points`}>+{res.xp} XP</span>}
           {/* Next sits inside the bar, and the bar sticks to the bottom of the screen, so it is never cut off */}
-          {!p.auto && !res.ok && !isPerf && <button className="btn primary" onClick={next} autoFocus>{i + 1 >= p.count ? 'Finish' : 'Next'}</button>}
+          {!p.auto && (!res.ok || rhy) && !isPerf && <button className="btn primary" onClick={next} autoFocus>{i + 1 >= p.count ? 'Finish' : 'Next'}</button>}
         </div>
       )}
       {!q.score && res && q.reveal && <Score spec={q.reveal} scale={settings.notationScale} />}
@@ -143,15 +147,29 @@ export function Runner(p: RunnerProps) {
   );
 }
 
-function StepsArea({ q, a, mode, done, ok, labels, onFinish }: { q: Question; a: Extract<Answer, { kind: 'steps' }>; mode: InputMode; done: boolean; ok?: boolean; labels?: boolean; onFinish: (ok: boolean, used?: string) => void }) {
+interface ByEar { pct: number; marks: Mark[]; text: string }
+/** One dot per note: green in time, orange early, pink late, grey missed. */
+const Dots = ({ marks }: { marks: Mark[] }) => <span className="rhythm-dots" aria-hidden="true">{marks.map((m, k) => <i key={k} style={{ background: MARK_COLOR[m] }} />)}</span>;
+
+function StepsArea({ q, a, mode, done, ok, labels, onFinish }: { q: Question; a: Extract<Answer, { kind: 'steps' }>; mode: InputMode; done: boolean; ok?: boolean; labels?: boolean; onFinish: (ok: boolean, used?: string, rhy?: ByEar) => void }) {
   const voice = get().profile.settings.voiceMode, onStaff = !!useS().profile.settings.staffEntry;
   const [idx, setIdx] = useState(0), [sel, setSel] = useState<number[]>([]), [marks, setMarks] = useState<Record<number, KeyMark>>({});
-  const st = useRef({ idx: 0, sel: [] as number[], first: -1, done: false });
+  const st = useRef({ idx: 0, sel: [] as number[], first: -1, done: false, times: [] as number[] });
   const range = q.kbRange ?? [60, 84];
-  const advance = (good: boolean, src: string) => {
+  // the rhythm is checked when asked for, or by default when the notes come from keys or MIDI (a voice's onsets are too loose)
+  const rh = a.rhythm && a.steps.length > 1 && (a.rhythm.mode === 'need' || mode !== 'mic') ? a.rhythm : undefined;
+  const advance = (good: boolean, src: string, t?: number) => {
     const c = st.current;
     if (!good) { c.done = true; onFinish(false, src); return; }
-    if (c.idx + 1 >= a.steps.length) { c.done = true; onFinish(true, src); return; }
+    if (t != null) c.times.push(t);
+    if (c.idx + 1 >= a.steps.length) {
+      c.done = true;
+      if (rh && c.times.length === a.steps.length) {
+        const g = gradeByEar(rh.beats, c.times, rh.beatMs), pct = g.inTime / Math.max(1, g.marks.length);
+        onFinish(rh.mode === 'need' ? pct >= CFG.phrasePass : true, src, { pct, marks: g.marks, text: byEarText(g) }); return;
+      }
+      onFinish(true, src); return;
+    }
     c.idx++; c.sel = []; c.first = -1; setIdx(c.idx); setSel([]);
   };
   const evalChord = (src: string) => { const c = st.current; advance(matchStep(a.steps[c.idx], c.sel, a.octaveFree, a.bass, src === 'mic' ? c.first : undefined), src); };
@@ -161,7 +179,7 @@ function StepsArea({ q, a, mode, done, ok, labels, onFinish }: { q: Question; a:
     const exp = a.steps[c.idx];
     if (exp.length === 1) {
       const good = matchStep(exp, [e.midi], a.octaveFree || (e.source === 'mic' && voice));
-      setMarks((m) => ({ ...m, [e.midi]: good ? 'ok' : 'bad' })); advance(good, e.source);
+      setMarks((m) => ({ ...m, [e.midi]: good ? 'ok' : 'bad' })); advance(good, e.source, e.t);
     } else {
       if (e.source === 'screen' && c.sel.includes(e.midi)) c.sel = c.sel.filter((x) => x !== e.midi); else if (!c.sel.includes(e.midi)) c.sel = [...c.sel, e.midi];
       if (c.first < 0) c.first = e.midi;

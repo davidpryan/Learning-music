@@ -26,6 +26,8 @@ export interface State {
     favPieces?: string[];
     /** "Your piece": the piece being learned section by section. Absent until one is chosen. */
     piece?: PiecePlan;
+    /** Tunes by ear, phrase by phrase: the tune and the phrase answered last. Absent (start a new tune) until one is answered. */
+    earAt?: { tune: string; i: number } | null;
   };
   skills: Record<string, SkillState>;
   lessons: Record<string, { passedAt?: number; best: number }>;
@@ -89,11 +91,26 @@ function scheduleSave() {
   }, 400);
 }
 export const storageNote = () => (memoryOnly ? 'Progress cannot be saved in this browser view; export it from Settings before closing.' : '');
+/**
+ * Skills that moved to another lesson when two late lessons moved to earlier levels: R.10 (accompanying) and E.9 (tunes
+ * by ear) now open only their first two levels, and their harder levels come with R.9 and E.8. Progress moves with them.
+ */
+export const SKILL_MOVES: Record<string, string> = { 'R.10:2': 'R.9:2', 'R.10:3': 'R.9:3', 'E.9:2': 'E.8:5', 'E.9:3': 'E.8:6' };
+function moveSkills(s: State): State {
+  if (!s.skills || typeof s.skills !== 'object') return s;
+  for (const [from, to] of Object.entries(SKILL_MOVES)) {
+    // only into an empty place: if both are there (should not happen), nothing is touched
+    if (!s.skills[from] || s.skills[to]) continue;
+    s.skills[to] = s.skills[from]; delete s.skills[from];
+    if (Array.isArray(s.attempts)) for (const a of s.attempts) if (a && a.skill === from) a.skill = to;
+  }
+  return s;
+}
 export function migrate(raw: any): State {
   const d = defaults();
   if (!raw || typeof raw !== 'object' || typeof raw.v !== 'number') throw new Error('Not a Learning Music export.');
   if (raw.v > SCHEMA) throw new Error('This export is from a newer version of the app.');
-  return { ...d, ...raw, v: SCHEMA, profile: { ...d.profile, ...raw.profile, settings: { ...d.profile.settings, ...(raw.profile?.settings ?? {}) }, latency: { ...d.profile.latency, ...(raw.profile?.latency ?? {}) } } };
+  return moveSkills({ ...d, ...raw, v: SCHEMA, profile: { ...d.profile, ...raw.profile, settings: { ...d.profile.settings, ...(raw.profile?.settings ?? {}) }, latency: { ...d.profile.latency, ...(raw.profile?.latency ?? {}) } } });
 }
 export async function load(): Promise<void> {
   let json: string | null = null;

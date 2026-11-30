@@ -123,6 +123,7 @@ input[type='range'] { width: 100%; accent-color: var(--ink); min-height: 44px; }
 .card .feedback, .sheet .feedback { margin: 0; }
 .feedback .txt { flex: 1; font-weight: 700; } .feedback .txt span { display: block; font-weight: 400; color: var(--ink); margin-top: 2px; }
 .feedback .chip.ok { background: var(--paper); }
+.feedback .txt .rhythm-dots { display: inline-flex; flex-wrap: wrap; gap: 3px; vertical-align: middle; margin: 0 0 0 4px; } .rhythm-dots i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; box-shadow: 0 0 0 1.5px var(--paper); }
 .choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 10px 8px; padding-bottom: 4px; }
 .choices.tight { grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); }
 .choice { min-height: 48px; margin-bottom: 4px; border: 0; border-radius: var(--radius-md); background: var(--panel); color: #FFF6E0; box-shadow: 0 4px 0 var(--panel-edge); font-weight: 600; font-size: 15px; line-height: 1.2; padding: 6px 8px; }
