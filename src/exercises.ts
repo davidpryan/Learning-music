@@ -10,6 +10,9 @@ import { genPhrase, genRhythm, LEVELS, patterns } from './gen';
 import { MARKINGS, MARK_SETS } from './content/markings';
 import { PIECES } from './content/pieces';
 import { get } from './store';
+import type { LhStyle } from './gen';
+import { ACC_STYLES, STYLE_NAME, STYLE_HOW, styleFits, chordPlan, planFromHarm, planLevel, tuneNotes, transpose, accompany, earPhrases, EarPhrase } from './leadsheet';
+import { TUNES, LEAD_TUNES } from './content/tunes';
 
 export interface VizSpec { kind: 'wave' | 'spectrum' | 'env'; patch: Record<string, number>; seq?: string }
 export interface Slot { label: string; choices: string[]; value: string; scores?: ScoreSpec[]; viz?: VizSpec[] }
@@ -28,7 +31,7 @@ export type Answer =
  * metronome clicks sound after the count-in (all, beats 2 and 4, beat 1 only, every other bar, none). `listen`: play
  * the rhythm first (default for rhythms with no notation). `pads`: two tap pads, left hand and right hand.
  */
-export interface PerfOpts { backing?: SeqEv[]; clicks?: 'all' | '24' | '1' | 'gaps' | 'none'; listen?: boolean; pads?: boolean }
+export interface PerfOpts { backing?: SeqEv[]; clicks?: 'all' | '24' | '1' | 'gaps' | 'none'; listen?: boolean; pads?: boolean; /** the left hand (second staff) counts in any octave */ lhFree?: boolean }
 export interface Question {
   prompt: string; sub?: string; score?: ScoreSpec; viz?: VizSpec; kb?: number[]; play?: () => number;
   answer: Answer; item: string; explain: string; reveal?: ScoreSpec; kbRange?: [number, number];
@@ -630,6 +633,90 @@ def({
     return { prompt: 'Does this keep a steady tempo?', sub: 'Listen to the beat after the first bar',
       play: () => { const spb = 60 / 96, t0 = now() + 0.15; os.forEach((o) => o.midis.forEach((m) => playNote(m, t0 + time(o.t) * spb, Math.max(0.15, o.d * 0.9 * spb), 'piano', 0.7, true))); for (let b = 0; b < 16; b++) playNote(48, t0 + time(b) * spb, 0.25 * spb, 'piano', 0.35, true); return time(16) * spb + 0.4; },
       answer: { kind: 'slots', slots: [{ label: 'Tempo', choices: ['Steady', 'Rushing (speeding up)', 'Dragging (slowing down)'], value: answer[kind] }] }, item: 'drift:' + kind, explain: answer[kind] };
+  },
+});
+// ---------- accompanying a lead sheet, and tunes by ear ----------
+interface AccLevel { name: string; keys: string[]; styles: LhStyle[]; written: boolean; gen: number; bars: number }
+const ACC_LEVELS: Record<number, AccLevel> = {
+  1: { name: 'Root notes, written out', keys: ['C', 'G', 'F'], styles: ['root'], written: true, gen: 2, bars: 4 },
+  2: { name: 'Root and fifth, or block chords, written out', keys: ['C', 'G', 'F'], styles: ['fifth', 'close'], written: true, gen: 4, bars: 8 },
+  3: { name: 'Broken chords and waltz, written out', keys: ['C', 'G', 'F', 'D'], styles: ['brokenFifth', 'waltz', 'close'], written: true, gen: 4, bars: 8 },
+  4: { name: 'Chord symbols only: held and block', keys: ['C', 'G', 'F', 'D', 'Am', 'Dm'], styles: ['root', 'fifth', 'close'], written: false, gen: 5, bars: 8 },
+  5: { name: 'Chord symbols only: any pattern', keys: ['C', 'G', 'F', 'D', 'Bb', 'A', 'Am', 'Dm', 'Em'], styles: ['brokenFifth', 'waltz', 'alberti', 'close'], written: false, gen: 6, bars: 8 },
+};
+const lc = (x: string) => x.toLowerCase().replace('alberti', 'Alberti');
+const LEAD_PLANS = LEAD_TUNES.map((tn) => { const notes = tuneNotes(tn); return { tn, notes, plan: chordPlan(key(tn.key), notes, tn.time) }; });
+def({
+  id: 'R10', name: 'Accompany', track: 'reading', blurb: 'A melody with chord symbols: play it with a left-hand pattern.', target: 0,
+  params: [{ key: 'level', label: 'Level', type: 'select', options: Object.entries(ACC_LEVELS).map(([n, v]) => [+n, `${n}. ${v.name}`] as [number, string]) },
+    { key: 'style', label: 'Left hand', type: 'select', options: [['auto', 'By level'], ...ACC_STYLES.map((x) => [x, STYLE_NAME[x]] as [string, string])] },
+    { key: 'source', label: 'Music', type: 'select', options: [['any', 'Tunes and new melodies'], ['tune', 'Real tunes'], ['new', 'New melodies']] },
+    { key: 'written', label: 'Left hand', type: 'select', options: [['auto', 'Written out at levels 1 to 3'], ['yes', 'Always written out'], ['no', 'Chord symbols only']] },
+    { key: 'tempo', label: 'Tempo (0 = adaptive)', type: 'num', min: 0, max: 160, step: 4 }],
+  defaults: { level: 1, style: 'auto', source: 'any', written: 'auto', tempo: 0 },
+  gen(p, r) {
+    const lv = ACC_LEVELS[p.level] ? +p.level : 1, L = ACC_LEVELS[lv], want = p.style && p.style !== 'auto' ? (p.style as LhStyle) : null;
+    const fits = (time: [number, number]) => (want ? styleFits(want, time) : L.styles.some((x) => styleFits(x, time)));
+    const tunes = LEAD_PLANS.filter((x) => x.plan && planLevel(x.plan) <= Math.min(3, lv) && fits(x.tn.time));
+    const majors = L.keys.filter((x) => !/m$/.test(x));
+    const useTune = tunes.length > 0 && (p.source === 'tune' || (p.source !== 'new' && r() < 0.6));
+    let k: Key, melody: PNote[], plan: number[][], time: [number, number], title: string | undefined;
+    if (useTune) {
+      const x = pick(r, tunes), kn = pick(r, majors); k = key(kn); time = x.tn.time; plan = x.plan!; title = x.tn.title; melody = transpose(x.notes, x.tn.key, kn);
+    } else {
+      const times = ([[4, 4], [3, 4]] as [number, number][]).filter(fits); time = pick(r, times.length ? times : [[4, 4]]);
+      const kn = pick(r, L.keys), ph = genPhrase(L.gen, r, { mode: 'lead', key: kn, time, bars: L.bars, pickup: false }); k = key(kn);
+      melody = ph.staves[0].notes; plan = planFromHarm(k, ph.harm ?? []);
+    }
+    const ok = (x: LhStyle) => styleFits(x, time), styles = want && ok(want) ? [want] : L.styles.filter(ok);
+    const style: LhStyle = pick(r, styles.length ? styles : ['root']);
+    const full = accompany(k, melody, plan, time, lv <= 2 ? 60 : 66, style, title);
+    const written = p.written === 'yes' || (p.written !== 'no' && L.written);
+    const shown: Passage = written ? full : { ...full, staves: [full.staves[0]] };
+    return {
+      prompt: written ? 'Play the melody and the left hand' : 'Play the melody, with the left hand from the chords',
+      sub: `${title ? title + ' · ' : ''}Left hand: ${lc(STYLE_NAME[style])}, ${STYLE_HOW[style]}${written ? '' : ' (any octave)'}`,
+      kbRange: kbFor(onsets(full).flatMap((o) => o.midis)),
+      answer: { kind: 'perform', passage: shown, expect: written ? undefined : full, tempo: p.tempo || 0, tempoKey: 'acc' + lv, lhFree: !written || undefined },
+      item: `acc:${lv}:${style}`, explain: `Melody with ${lc(STYLE_NAME[style])}`,
+    };
+  },
+});
+interface EarLevel { name: string; max: number; span: number; start: boolean; move: boolean }
+const EAR_LEVELS: Record<number, EarLevel> = {
+  1: { name: 'Short phrases, first note given', max: 6, span: 7, start: true, move: false },
+  2: { name: 'Longer phrases, first note given', max: 8, span: 9, start: true, move: false },
+  3: { name: 'Whole phrases, key given', max: 16, span: 24, start: false, move: false },
+  4: { name: 'Whole phrases in any key', max: 16, span: 24, start: false, move: true },
+};
+const EAR_PHRASES = earPhrases(TUNES);
+/** Where "phrase by phrase" has got to: the tune and the phrase played last. */
+let earAt: { tune: string; i: number } | null = null;
+def({
+  id: 'E11', name: 'Tunes by ear', track: 'ear', blurb: 'A phrase of a well-known tune: play it back.', target: 20000,
+  params: [{ key: 'level', label: 'Level', type: 'select', options: Object.entries(EAR_LEVELS).map(([n, v]) => [+n, `${n}. ${v.name}`] as [number, string]) },
+    { key: 'part', label: 'Phrase', type: 'select', options: [['start', 'The opening'], ['any', 'Any phrase'], ['next', 'Phrase by phrase through a tune']] }],
+  defaults: { level: 1, part: 'start' },
+  gen(p, r) {
+    const lv = EAR_LEVELS[p.level] ? +p.level : 1, L = EAR_LEVELS[lv], tb = timbre(p);
+    const fit = EAR_PHRASES.filter((x) => x.ms.length <= L.max && x.span <= L.span);
+    let ph: EarPhrase | undefined;
+    if (p.part === 'next' && earAt) ph = fit.find((x) => x.tune.id === earAt!.tune && x.i > earAt!.i);
+    if (!ph) { const pool = p.part === 'any' ? fit : fit.filter((x) => x.i === 0); ph = pick(r, pool.length ? pool : EAR_PHRASES.filter((x) => x.i === 0)); }
+    earAt = { tune: ph.tune.id, i: ph.i };
+    const tn = ph.tune, kn = L.move ? pick(r, ['C', 'G', 'F', 'D', 'Bb', 'A', 'Eb'].filter((x) => x !== tn.key)) : tn.key, k = key(kn);
+    const notes = transpose(ph.notes, tn.key, kn, 57, 79), sounding = notes.filter((n) => !n.rest), ms = sounding.map((n) => midi(n.p[0]));
+    const passage: Passage = { key: kn, time: tn.time, tempo: tn.tempo, staves: [{ clef: 'treble', notes }] }, os = onsets(passage);
+    const tempo = Math.round(tn.tempo * (lv <= 2 ? 0.85 : 1)), lead = L.start ? 0 : 2.5;
+    const tune = (t0: number): SeqEv[] => os.map((o) => ({ t: t0 + o.t - os[0].t, d: o.d * 0.95, midis: o.midis }));
+    const n = tn.phrases.length, which = p.part === 'next' && n > 1 ? ` · phrase ${ph.i + 1} of ${n}` : '';
+    return {
+      prompt: 'Play this phrase back', sub: `${tn.title}${which} · ${ms.length} notes · ${L.start ? 'starts on ' + label(sounding[0].p[0]) : keyLabel(kn)}`, kbRange: kbFor(ms),
+      play: () => playSeq([...(L.start ? [] : [{ t: 0, d: 1.6, midis: voicing(diatonic(k, 0)) }]), ...tune(lead)], tempo, tb),
+      answer: { kind: 'steps', steps: ms.map((m) => [m]), octaveFree: true }, item: `tune:${tn.id}:${ph.i}`,
+      explain: `${tn.title}: ${sounding.map((x) => label(x.p[0])).join(' ')}`, reveal: { passage: { ...passage, free: false }, showTime: true },
+      after: (ok) => (ok ? undefined : playSeq(tune(0), tempo, tb)),
+    };
   },
 });
 export const EX_LIST = Object.values(EX);

@@ -62,6 +62,14 @@ export const READING: Lesson[] = [
     s('Next step: play the full triad in the left hand. A symbol stays in force until a new one appears.', { staff: 'E4:C G4 G4/2 F4:F A4 A4/2', bass: '[C3 E3 G3]/4 [F3 A3 C4]/4', play: true }),
     s('Reading for fun often means exactly this: a songbook, a melody and a few chords. Try the melody first, then the chords.', undefined, tr('R5', { part: 'melody', bars: 8 })),
   ], [u('R5', 'Lead sheet: melody', { part: 'melody', bars: 8 }), u('R5', 'Lead sheet: chords', { part: 'chords', bars: 8 })], { needs: ['5.5'] }),
+  L('R.10', 'reading', 8, 'Left-hand patterns from chord symbols', [
+    s('A chord symbol names a chord: C is C major, Am is A minor, G7 is G with a 7th added. It lasts until the next symbol.', { staff: 'E4:C D4 C4 D4 E4 E4 E4/2 D4:G7 D4 D4/2 E4:C G4 G4/2', play: true }),
+    s('The easiest left hand: the root of each chord, held for the bar. Then add the fifth above it.', { staff: 'E4:C D4 C4 D4 D4:G D4 D4/2', bass: 'C3/4 [G2 D3]/4', play: true }),
+    s('Block chords: the whole chord, kept close to your hand. G7 leaves out its 5th so your fingers hardly move.', { staff: 'E4:C D4 C4 D4 D4:G7 D4 D4/2', bass: '[C3 E3 G3]/2 [C3 E3 G3]/2 [B2 F3 G3]/2 [B2 F3 G3]/2', play: true }),
+    s('Broken chords spread the notes out. Root and fifth in turn, or in 3/4 a waltz: root on beat 1, chord on 2 and 3.', { staff: 'G4/1.5:C A4/0.5 G4 E4/3', bass: 'C3 [E3 G3] [E3 G3] C3 [E3 G3] [E3 G3]', time: [3, 4], play: true }),
+    s('Alberti bass rocks through the chord: low, high, middle, high. Mozart used it everywhere.', { staff: 'E4:C E4 F4 G4 G4:G7 F4 E4 D4', bass: 'C3/0.5 G3/0.5 E3/0.5 G3/0.5 C3/0.5 G3/0.5 E3/0.5 G3/0.5 B2/0.5 G3/0.5 F3/0.5 G3/0.5 B2/0.5 G3/0.5 F3/0.5 G3/0.5', play: true }),
+    s('Start with the pattern written out. Once your hand knows it, read only the symbols.', undefined, tr('R10', { level: 1 })),
+  ], [u('R10', 'Accompany: root notes', { level: 1 }), u('R10', 'Accompany: fifths and block chords', { level: 2 }), u('R10', 'Accompany: broken chords and waltz', { level: 3 }), u('R10', 'Accompany from chord symbols', { level: 4 })], { late: true }),
 ];
 
 export const EAR: Lesson[] = [
@@ -115,4 +123,10 @@ export const EAR: Lesson[] = [
     s('Step three: follow the bass to find the chords. Expect I, IV, V and vi; between them they cover most songs.', { sound: '[C3 C4 E4 G4]/2 [G2 B3 D4 G4]/2 [A2 A3 C4 E4]/2 [F2 A3 C4 F4]/2', label: 'I – V – vi – IV' }),
     s('Step four: check. Play melody and chords together. If something clashes, that note or chord is the one to revisit.', undefined, tr('E9', { keys: ['C', 'G'], pool: ['I', 'IV', 'V', 'vi'], len: 4, style: 'band' })),
   ], [u('E9', 'Four-chord songs, band sound', { keys: MAJ5, pool: ['I', 'ii', 'IV', 'V', 'vi'], len: 4, style: 'band' }), u('E9', 'Longer progressions', { keys: MAJ5, pool: ['I', 'ii', 'iii', 'IV', 'V', 'vi'], len: 6, style: 'band' }), u('E9', 'Secondary and borrowed chords', { keys: ['C', 'G', 'F'], pool: ['I', 'IV', 'V', 'vi', 'V7/V', 'V7/vi', '♭VII', '♭VI', 'iv'], len: 4 }), u('E7', 'Eight-note melodies', { keys: MAJ5, len: 8, leap: 4 }), u('E3', 'Chromatic notes', { keys: ['C', 'G', 'F'], degs: [0, 1, 2, 3, 4, 5, 6], chrom: true })]),
+  L('E.9', 'ear', 8, 'Tunes by ear, a phrase at a time', [
+    s('Tunes are built from short phrases, often four to eight notes. Learn a tune one phrase at a time.', { sound: 'E4 D4 C4 D4 E4 E4 E4/2', label: 'Mary Had a Little Lamb, first phrase' }),
+    s('Find the first note. Then follow the shape: up or down, a step or a leap, the same note again.'),
+    s('Sing the phrase before you play it. If a note goes wrong, sing up to it from the first note.'),
+    s('Try one now. You are told the first note at the start.', undefined, tr('E11', { level: 1 })),
+  ], [u('E11', 'Tune openings, first note given', { level: 1 }), u('E11', 'Longer phrases, first note given', { level: 2, part: 'any' }), u('E11', 'Whole phrases, key given', { level: 3, part: 'any' }), u('E11', 'Tunes in any key', { level: 4, part: 'any' })], { late: true }),
 ];
