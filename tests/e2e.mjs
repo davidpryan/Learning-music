@@ -14,7 +14,7 @@ const check = (name, ok, extra = '') => { console.log((ok ? 'PASS ' : 'FAIL ') +
 
 if (!process.env.SKIP_MODULES) {
   const r = await page.evaluate(async () => {
-    const { drawScore } = await import('/src/notation.tsx'); const { LESSONS } = await import('/src/content/index.ts'); const { PIECES } = await import('/src/content/pieces.ts');
+    const { drawScore, loadNotation } = await import('/src/notation.tsx'); await loadNotation(); const { LESSONS } = await import('/src/content/index.ts'); const { PIECES } = await import('/src/content/pieces.ts');
     const { EX, exParams } = await import('/src/exercises.ts'); const { SKILLS } = await import('/src/sched.ts'); const { mulberry } = await import('/src/music.ts'); const { figPassage } = await import('/src/ui/common.tsx');
     const el = document.createElement('div'); el.style.width = '340px'; document.body.appendChild(el);
     const bad = []; let n = 0;

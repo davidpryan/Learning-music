@@ -1,11 +1,13 @@
 // Import a MusicXML file (.musicxml, .xml or compressed .mxl) as one of "your pieces". If the score has several
 // parts, the user picks one; a piano part comes in on both staves.
 import { useRef, useState } from 'react';
-import { readScoreBytes, ScoreImport } from '../musicxml';
+import type { ScoreImport } from '../musicxml';
 import { set, useS } from '../store';
 import { Icon, Sheet } from './common';
 
 const ACCEPT = '.musicxml,.xml,.mxl,application/vnd.recordare.musicxml,application/vnd.recordare.musicxml+xml,application/xml,text/xml';
+// The reader (and the unzipper for .mxl) downloads only when a file is opened.
+const reader = () => import('../musicxml');
 const stem = (name: string) => name.replace(/\.(musicxml|xml|mxl)$/i, '');
 
 export function ImportPiece({ onPlay }: { onPlay: (id: string, title: string) => void }) {
@@ -21,14 +23,15 @@ export function ImportPiece({ onPlay }: { onPlay: (id: string, title: string) =>
   const open = async (f: File) => {
     setMsg(null);
     try {
+      const { readScoreBytes } = await reader();
       const bytes = new Uint8Array(await f.arrayBuffer()), r = readScoreBytes(bytes);
       if (r.parts.length > 1) setPick({ bytes, name: f.name, r, part: r.part });
       else save(r, f.name);
     } catch (e: any) { setMsg({ text: e?.message || 'Could not read that file.', warn: [] }); }
   };
-  const choose = () => {
+  const choose = async () => {
     if (!pick) return;
-    try { save(readScoreBytes(pick.bytes, { part: pick.part }), pick.name); }
+    try { const { readScoreBytes } = await reader(); save(readScoreBytes(pick.bytes, { part: pick.part }), pick.name); }
     catch (e: any) { setMsg({ text: e?.message || 'Could not read that part.', warn: [] }); }
     setPick(null);
   };

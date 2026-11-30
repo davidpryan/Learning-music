@@ -1,9 +1,17 @@
 // Passage -> engraved SVG via VexFlow.
 import { useEffect, useRef, useState } from 'react';
-import { Renderer, Stave, StaveNote, GhostNote, Voice, Formatter, Accidental, Beam, StaveConnector, Dot, StaveTie, Annotation, Fraction, FretHandFinger, Articulation, Modifier, Curve, Tuplet } from 'vexflow/bravura';
+import type { Stave, StaveNote, Voice, Beam, Tuplet } from 'vexflow/bravura';
 import { get } from './store';
 import { Passage, PNote, barLen, measures, describe } from './passage';
 import { key, vfKey, midi } from './music';
+
+// VexFlow is a large download of its own: it is fetched as the app starts (main.tsx), after the first screen is up,
+// and anything drawn before it arrives waits for it. drawScore and drawStave need it loaded (await loadNotation()).
+type VF = typeof import('vexflow/bravura');
+let vf: VF | null = null, vfLoading: Promise<VF> | null = null;
+export const loadNotation = (): Promise<VF> => (vfLoading ??= import('vexflow/bravura').then((m) => (vf = m)).catch((e) => { vfLoading = null; throw e; }));
+export const notationReady = () => vf != null;
+const need = (): VF => { if (!vf) throw new Error('notation not loaded yet'); return vf; };
 
 export interface ScoreSpec { passage: Passage; colors?: Record<string, string>; showTime?: boolean; perLine?: number; fingering?: boolean }
 export interface Box { x: number; y: number; w: number; h: number }
@@ -12,6 +20,7 @@ const DUR: [number, string, number][] = [[4, 'w', 0], [3, 'h', 1], [2, 'h', 0], 
 const vfDur = (d: number) => DUR.find((x) => Math.abs(x[0] - d) < 1e-6) ?? DUR[4];
 
 export function drawScore(el: HTMLElement, spec: ScoreSpec, scale = 1): Box[] {
+  const { Renderer, Stave, StaveNote, GhostNote, Voice, Formatter, Accidental, Beam, StaveConnector, Dot, StaveTie, Annotation, Fraction, FretHandFinger, Articulation, Modifier, Curve, Tuplet } = need();
   el.innerHTML = '';
   const ps = spec.passage, k = key(ps.key), nS = ps.staves.length;
   const W = Math.max(260, (el.clientWidth || 340)) / scale;
@@ -135,6 +144,8 @@ export function drawScore(el: HTMLElement, spec: ScoreSpec, scale = 1): Box[] {
 
 /** A bare full-width stave (used by Staff Runner). Top line is at y = 48, lines are 10 px apart. */
 export function drawStave(el: HTMLElement, clef: 'treble' | 'bass', width: number, height = 150) {
+  if (!vf) { loadNotation().then(() => { if (el.isConnected) drawStave(el, clef, width, height); }, () => {}); return; }
+  const { Renderer, Stave } = vf;
   el.innerHTML = '';
   const r = new Renderer(el as HTMLDivElement, Renderer.Backends.SVG); r.resize(width, height);
   const ctx = r.getContext(); new Stave(4, 8, width - 8).addClef(clef).setContext(ctx).draw();
@@ -147,15 +158,16 @@ export function Score({ spec, cursor, scale = 1, hide }: { spec: ScoreSpec; curs
   const [err, setErr] = useState(false);
   const sig = JSON.stringify(spec);
   useEffect(() => {
-    const el = ref.current!; let lastW = -1;
+    const el = ref.current!; let lastW = -1, live = true;
     const draw = () => {
+      if (!vf) { loadNotation().then(() => { if (live) draw(); }, () => { if (live) setErr(true); }); return; }
       if (el.clientWidth === lastW) return; lastW = el.clientWidth;
       try { setBoxes(drawScore(el, spec, scale)); setErr(false); } catch (e) { console.error('notation', e); setErr(true); }
     };
     draw();
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(draw) : null;
     ro?.observe(el);
-    return () => ro?.disconnect();
+    return () => { live = false; ro?.disconnect(); };
   }, [sig, scale]);
   const b = cursor != null ? boxes[cursor] : null;
   return (

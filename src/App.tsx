@@ -1,6 +1,5 @@
-import { PieceScreen } from './screens/Piece';
 import { keepStorage } from './backup';
-import { useEffect, useRef, useState } from 'react';
+import { Component, ComponentType, ReactNode, Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Nav, Route } from './nav';
 import { load, useS, get, set, dayKey } from './store';
 import { addMinutes, dayProgress, takeNewBadges, playerLevel, playerTitle, liveStreak } from './sched';
@@ -9,18 +8,31 @@ import { micState } from './input';
 import { Icon } from './ui/common';
 import { Home } from './screens/Home';
 import { Learn } from './screens/Learn';
-import { LessonView } from './screens/Lesson';
 import { Practice } from './screens/Practice';
 import { Play } from './screens/Play';
-import { Progress } from './screens/Progress';
-import { Tools } from './screens/Tools';
-import { CheatSheets, FlashCards } from './screens/Reference';
-import { Settings } from './screens/Settings';
-import { Onboarding } from './screens/Onboarding';
-import { Run, Session, Timed } from './screens/Run';
-import { GameScreen } from './games/games';
-import { Library, LibPieceView } from './screens/Library';
 import { Sandbox, SynthGame, SynthPlacement, loadSynth, sharedPatch } from './synthload';
+
+// Screens not needed for the first paint are separate downloads, fetched when first opened (and cached for offline use
+// by the service worker, which stores every file of the build when it installs).
+class LoadFail extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return <div className="main col center" style={{ paddingTop: 60 }} role="alert"><p className="muted">This screen could not be loaded. Check the connection and try again.</p><button className="btn primary" onClick={() => location.reload()}>Try again</button></div>;
+  }
+}
+function later<M, K extends keyof M>(load: () => Promise<M>, name: K): M[K] {
+  const C = lazy(() => load().then((m) => ({ default: m[name] as unknown as ComponentType<any> })));
+  return ((props: any) => <LoadFail><Suspense fallback={<div className="main center muted small" role="status" style={{ paddingTop: 60 }}>Loading…</div>}><C {...props} /></Suspense></LoadFail>) as any;
+}
+const piece = () => import('./screens/Piece'), lesson = () => import('./screens/Lesson'), reference = () => import('./screens/Reference');
+const run = () => import('./screens/Run'), library = () => import('./screens/Library');
+const PieceScreen = later(piece, 'PieceScreen'), LessonView = later(lesson, 'LessonView'), Progress = later(() => import('./screens/Progress'), 'Progress');
+const Tools = later(() => import('./screens/Tools'), 'Tools'), CheatSheets = later(reference, 'CheatSheets'), FlashCards = later(reference, 'FlashCards');
+const Settings = later(() => import('./screens/Settings'), 'Settings'), Onboarding = later(() => import('./screens/Onboarding'), 'Onboarding');
+const Run = later(run, 'Run'), Session = later(run, 'Session'), Timed = later(run, 'Timed'), GameScreen = later(() => import('./games/games'), 'GameScreen');
+const Library = later(library, 'Library'), LibPieceView = later(library, 'LibPieceView');
 
 const TABS: [Route['n'], string, string][] = [['home', 'Home', 'home'], ['learn', 'Learn', 'learn'], ['practice', 'Practice', 'practice'], ['play', 'Play', 'play'], ['progress', 'Progress', 'progress']];
 const isTab = (n: string) => TABS.some((t) => t[0] === n);

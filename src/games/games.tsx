@@ -14,19 +14,7 @@ import { TopBar, Icon, Stars, Circle, InputSwitch, MicBar, MidiBar, CIRCLE_MAJ, 
 import { Timed, Done } from '../screens/Run';
 import { LESSONS } from '../content';
 
-export const GAMES = [
-  { id: 'rush', name: 'Chord Builder Rush', track: 'theory', blurb: '60 seconds of chords, intervals, keys or numerals.' },
-  { id: 'quest', name: 'Key Quest', track: 'theory', blurb: 'Claim every key on the circle of fifths.' },
-  { id: 'boss', name: 'Theory Boss', track: 'theory', blurb: '15 mixed questions, 3 lives, one boss per level.' },
-  { id: 'runner', name: 'Staff Runner', track: 'reading', blurb: 'Play each note before it crosses the line.' },
-  { id: 'rhythm', name: 'Rhythm Tap', track: 'rhythm', blurb: '40 stages of rhythms to tap in time.' },
-  { id: 'road', name: 'Open Road', track: 'reading', blurb: 'Endless unseen phrases. How long can you keep going?' },
-  { id: 'echo', name: 'Echo', track: 'ear', blurb: 'Call and response. The melody grows a note each round.' },
-  { id: 'dash', name: 'Degree Dash', track: 'ear', blurb: '60 seconds by ear: degrees, intervals, chord colour or function.' },
-  { id: 'detective', name: 'Progression Detective', track: 'ear', blurb: '60 cases. Work out the four chords.' },
-] as const;
-/** Today's challenge, drawn only from games that cover something already learned. Null until the first such game opens. */
-export function dailyChallenge(): { id: string; name: string; seed: number } | null { const s = get(), pool = ['rush', 'dash', 'runner', 'echo', 'road', 'rhythm'].filter((g) => gameReady(s, g)); if (!pool.length) return null; const seed = hashStr(dayKey()); const id = pool[seed % pool.length]; return { id, name: GAMES.find((g) => g.id === id)!.name, seed }; }
+export { GAMES, dailyChallenge, gameStars } from './meta';
 const skillFor = (ex: string) => Object.values(SKILLS).filter((k) => k.ex === ex && get().skills[k.id]).pop()?.id;
 /** Record today's daily challenge: once for the badge counter, and the best score of the day in the history. */
 function markDaily(daily: boolean | undefined, game: string, score: number) {
@@ -301,13 +289,5 @@ export function GameScreen({ id, daily, onExit }: { id: string; daily?: boolean;
     case 'rush': return <Rush {...p} kind="rush" />; case 'dash': return <Rush {...p} kind="dash" />;
     case 'quest': return <Quest {...p} />; case 'boss': return <Boss {...p} />; case 'runner': return <StaffRunner {...p} />;
     case 'rhythm': return <RhythmTap {...p} />; case 'road': return <Road {...p} />; case 'echo': return <Echo {...p} />; default: return <Detective {...p} />;
-  }
-}
-/** Stars earned and available per game, for the Play screen. */
-export function gameStars(s: { stars: Record<string, number>; keyQuest: string[] }, id: string): [number, number] {
-  const sum = (prefix: string) => Object.entries(s.stars).filter(([k]) => k.startsWith(prefix)).reduce((a, [, v]) => a + v, 0);
-  switch (id) {
-    case 'rush': return [sum('rush:'), 36]; case 'dash': return [sum('dash:'), 36]; case 'quest': return [s.keyQuest.length, 24]; case 'boss': return [sum('boss:'), 24];
-    case 'runner': return [sum('runner:'), 9]; case 'rhythm': return [sum('rhythm:'), 120]; case 'road': return [sum('road:'), 15]; case 'echo': return [sum('echo:'), 9]; default: return [sum('detective:'), 180];
   }
 }

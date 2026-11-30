@@ -3,7 +3,8 @@ import { describe, it, expect } from 'vitest';
 import { PIECES } from '../src/content/pieces';
 import { onsets, totalBeats, barLen, mk } from '../src/passage';
 import { barCount, sliceBars, otherHand, duetPart, chordsFor, parseSym, clipEvents, hasPickup } from '../src/playalong';
-import { sections, weakest, nextBpm, startBpm, findPiece, choosePiece, recordPass, finishRun, pieceToday, setSectionLen, PiecePlan } from '../src/piece';
+import { sections, weakest, nextBpm, startBpm, findPiece, choosePiece, recordPass, finishRun, settleLoop, pieceToday, setSectionLen, PiecePlan, bpmRange } from '../src/piece';
+import { pieceById, pieceByIdAsync, loadLibrary } from '../src/content/libload';
 import { buildSession } from '../src/sched';
 import { get, migrate, defaults, resetAll } from '../src/store';
 
@@ -119,5 +120,23 @@ describe('your piece', () => {
     // an id no library knows is ignored, not an error
     const s = migrate({ ...JSON.parse(JSON.stringify(old)), profile: { ...old.profile, piece: { id: 'gone', len: 4, bpm: 70, secs: {} } } });
     expect(pieceToday(s)).toBeNull();
+  });
+});
+
+describe('loop tempo and the lazy library', () => {
+  it('a loop moves the working tempo to where its passes took it, unless it began off the working tempo', () => {
+    resetAll(); choosePiece('ode'); const b0 = get().profile.piece!.bpm, ode = findPiece('ode')!;
+    // three good passes, each nudging the tempo up one step
+    let t = b0; for (const acc of [0.95, 0.96, 0.97]) t = nextBpm(t, acc, ode);
+    expect(t).toBe(b0 + 12);
+    expect(settleLoop(b0, t)).toBe(b0 + 12); expect(get().profile.piece!.bpm).toBe(b0 + 12);
+    expect(settleLoop(40, 200)).toBe(b0 + 12);                         // a loop begun at another tempo leaves it alone
+    expect(settleLoop(b0 + 12, 999)).toBe(bpmRange(ode)[1]);            // never past the top of the range
+    resetAll();
+  });
+  it('library pieces are found by id once the library has loaded', async () => {
+    expect(await pieceByIdAsync('nope')).toBeUndefined();
+    const lib = await loadLibrary(); const id = lib.LIBRARY[lib.LIBRARY.length - 1].id;
+    expect(pieceById(id)?.id).toBe(id); expect((await pieceByIdAsync(id))?.id).toBe(id);
   });
 });

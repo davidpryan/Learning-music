@@ -1,14 +1,14 @@
 import { useNav } from '../nav';
 import { useS, dayKey } from '../store';
-import { GAMES, dailyChallenge, gameStars } from '../games/games';
+import { GAMES, dailyChallenge, gameStars } from '../games/meta';
 import { TRACKS, TRACK_NAME } from '../content';
 import { gameReady, gameOpensWith } from '../sched';
 import { TopBar, Icon } from '../ui/common';
 import { SynthPlay } from '../synthload';
-import { LIBRARY } from '../content/library';
+import { useLibrary } from '../content/libload';
 
 export function Play() {
-  const s = useS(), nav = useNav(), dc = dailyChallenge();
+  const s = useS(), nav = useNav(), dc = dailyChallenge(), lib = useLibrary();
   if (s.profile.mode === 'synth') return <SynthPlay />;
   const best: Record<string, string> = { rush: `Best ${s.bests.rush ?? 0}`, runner: `Best ${s.bests.runner ?? 0}`, road: `Best run ${s.bests.road ?? 0}`, echo: `Best ${s.bests.echo ?? 0} notes`, dash: `Best ${s.bests.dash ?? 0}`, quest: 'keys claimed', boss: 'lives kept', rhythm: '40 stages', detective: '60 cases' };
   const total = GAMES.reduce((a, g) => a + gameStars(s, g.id)[0], 0), max = GAMES.reduce((a, g) => a + gameStars(s, g.id)[1], 0);
@@ -18,7 +18,7 @@ export function Play() {
     <>
       <TopBar title="Play" sub={`Games count as practice · ${total} of ${max} stars`} />
       <main className="main col">
-        <button className="card tap" onClick={() => nav.go({ n: 'library' })}><Icon name="keys" /><span className="grow"><span className="small muted">{LIBRARY.length} pieces, any tempo, no scores kept</span><br /><b>Just play</b></span><Icon name="playtri" size={14} /></button>
+        <button className="card tap" onClick={() => nav.go({ n: 'library' })}><Icon name="keys" /><span className="grow"><span className="small muted">{lib ? `${lib.LIBRARY.length} pieces` : 'Pieces'}, any tempo, no scores kept</span><br /><b>Just play</b></span><Icon name="playtri" size={14} /></button>
         {!dc && <div className="card line"><span className="small muted">Games appear here as your lessons reach them. Pass your first lessons and the daily challenge starts too.</span></div>}
         {dc && <button className="card tap" onClick={() => nav.go({ n: 'game', id: dc.id, daily: true })}><Icon name="star" /><span className="grow"><span className="small muted">Daily challenge{s.counters['dailyDone:' + dayKey()] ? ' · done today' : ' · from what you have learned'}</span><br /><b>{dc.name}</b></span><Icon name="playtri" size={14} /></button>}
         {log.length > 0 && <div className="small muted">Recent daily challenges: {log.map((e) => `${e.d.slice(5)} ${name(e.game)} ${e.score}`).join(' · ')}</div>}

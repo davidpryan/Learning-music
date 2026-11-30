@@ -9,7 +9,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 { // every library piece draws
   const page = await browser.newPage(); await page.setViewport({ width: 390, height: 844 }); await page.goto(URL, { waitUntil: 'networkidle0' });
   const r = await page.evaluate(async () => {
-    const { drawScore } = await import('/src/notation.tsx'); const { LIBRARY } = await import('/src/content/library.ts');
+    const { drawScore, loadNotation } = await import('/src/notation.tsx'); await loadNotation(); const { LIBRARY } = await import('/src/content/library.ts');
     const el = document.createElement('div'); el.style.width = '340px'; document.body.appendChild(el); const bad = [];
     for (const p of LIBRARY) { try { drawScore(el, { passage: p.passage }, 1); if (!el.querySelector('svg')) bad.push(p.id + ': no svg'); } catch (e) { bad.push(p.id + ': ' + e.message); } }
     el.remove(); return { n: LIBRARY.length, bad };

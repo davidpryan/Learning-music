@@ -47,6 +47,30 @@ check('the section score was kept', Array.isArray(st2.profile.piece.secs[0]) && 
 check('a poor run lowers the working tempo', st2.profile.piece.bpm === st1.profile.piece.bpm - 4, `${st1.profile.piece.bpm} -> ${st2.profile.piece.bpm}`);
 check('piece practice records no skill and no attempt', JSON.stringify(st2.skills) === skills0 && st2.attempts.length === att0);
 
+// loop tempo: the app nudges it after each pass; a change by hand starts with the next pass and then the app leaves it alone
+{
+  const chip = () => page.evaluate(() => document.querySelector('.shell:not([hidden]) .perf-status .chip.accent')?.textContent ?? '');
+  // "Pass n" shows once pass n-1 is graded, a moment before pass n is put on the clock
+  const passIs = async (n) => { await page.waitForFunction((n) => document.querySelector('.shell:not([hidden]) .perf-status')?.textContent.includes('Pass ' + n), { timeout: 25000 }, n); await sleep(900); };
+  const b = st2.profile.piece.bpm;
+  await click('Again'); await click('Start now'); await passIs(1);
+  check('pass 1 plays at the working tempo', (await chip()) === `${b} bpm`, await chip());
+  await passIs(2);
+  check('a poor pass slows the very next pass', (await chip()) === `${b - 4} bpm`, await chip());
+  await page.click('.shell:not([hidden]) [aria-label="Faster from the next pass"]'); await page.click('.shell:not([hidden]) [aria-label="Faster from the next pass"]'); await sleep(100);
+  check('a change by hand waits for the next pass', (await chip()) === `${b - 4}→${b + 4} bpm`, await chip());
+  await passIs(3);
+  check('the next pass plays at the new tempo', (await chip()) === `${b + 4} bpm`, await chip());
+  await passIs(4);
+  check('after a change by hand the app no longer nudges', (await chip()) === `${b + 4} bpm`, await chip());
+  await click('Stop'); await sleep(300);
+  const st3 = await state();
+  check('the loop result names the tempos', await has(`from ${b} bpm, last at ${b + 4} bpm`));
+  check('the working tempo keeps the nudge made before the change by hand', st3.profile.piece.bpm === b - 4, `${b} -> ${st3.profile.piece.bpm}`);
+  // put the piece back as it was, for the checks below
+  await page.evaluate(async (piece) => { const { set } = await import('/src/store.ts'); set((s) => { s.profile.piece = piece; }); }, st2.profile.piece);
+}
+
 // Wait for me, played with the real notes through the input bus
 await click('Sections'); await click('Bars 3–4', '.node');
 await click('Play-along'); await click('Right hand'); check('the section is preselected in the sheet', await has('Some bars') || await has('Loop some bars')); await page.evaluate(() => { const g = [...document.querySelectorAll('.sheet [role=group]')].find((x) => x.getAttribute('aria-label') === 'Wait for me'); [...g.querySelectorAll('button')].find((b) => b.textContent === 'On').click(); }); await sleep(200); await click('Done');

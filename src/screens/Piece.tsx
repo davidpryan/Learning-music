@@ -1,12 +1,12 @@
 // "Your piece": choose a piece you are learning, work on it a few bars at a time, and see each section improve.
 // Passes here change only profile.piece (section scores and the working tempo): no skill reviews, no lesson credit.
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useNav } from '../nav';
 import { useS, InputMode } from '../store';
 import type { Question } from '../exercises';
 import { Performer } from '../ui/Perform';
 import { TopBar, Icon, Bar, InputSwitch } from '../ui/common';
-import { allPieces, findPiece, choosePiece, sections, secScore, weakest, recordPass, finishRun, setSectionLen, pieceRange, barNo, Section, STRONG } from '../piece';
+import { allPieces, findPiece, choosePiece, sections, secScore, weakest, recordPass, finishRun, settleLoop, nextBpm, setSectionLen, pieceRange, barNo, Section, STRONG } from '../piece';
 import { barCount } from '../playalong';
 import { CFG } from '../config';
 
@@ -22,6 +22,8 @@ export function PiecePractice({ embedded, onDone }: { embedded?: boolean; onDone
   const s = useS(), plan = s.profile.piece, piece = findPiece(plan?.id);
   const [choosing, setChoosing] = useState(false);
   const [run, setRun] = useState<null | { sec: Section; bpm: number; k: number; done?: { accs: number[]; next: number } }>(null);
+  // the adaptive tempo inside a loop: one step after each pass, for as long as the tempo is left to the app
+  const auto = useRef({ k: -1, bpm: 0 });
   if (choosing || !plan || !piece) return <Chooser current={plan?.id} onPick={(id) => { choosePiece(id); setChoosing(false); setRun(null); }} onCancel={piece ? () => setChoosing(false) : undefined} />;
   const secs = sections(piece, plan.len), w = weakest(plan, secs), n = barCount(piece.passage), next = w ?? WHOLE(n);
   const start = (sec: Section) => setRun({ sec, bpm: plan.bpm, k: (run?.k ?? 0) + 1 });
@@ -38,12 +40,19 @@ export function PiecePractice({ embedded, onDone }: { embedded?: boolean; onDone
         </div>
         {!run.done && <InputSwitch />}
         <Performer key={run.k} a={a} q={q} mode={mode} scan={0} alongUI along={{ loop: true, from: run.sec.from, to: run.sec.to }} barNo={(i) => barNo(piece, i)}
-          onPass={(acc) => recordPass(run.sec.i, acc)}
+          onPass={(acc, _k, _tempo, free) => {
+            recordPass(run.sec.i, acc);
+            if (auto.current.k !== run.k) auto.current = { k: run.k, bpm: run.bpm };
+            if (!free) return;
+            auto.current.bpm = nextBpm(auto.current.bpm, acc, piece);
+            return auto.current.bpm;
+          }}
           onFinish={(_, x) => {
             // a loop has kept each pass already; one play-through counts as one pass; Wait for me is untimed, so it moves nothing
             if (x.wait) { setRun({ ...run, done: { accs: [x.pp], next: run.bpm } }); return; }
             const accs = x.passes ?? [Math.min(x.pp, x.rp)]; if (!x.passes) recordPass(run.sec.i, accs[0]);
-            setRun({ ...run, done: { accs, next: finishRun(accs, run.bpm) } });
+            const reached = auto.current.k === run.k ? auto.current.bpm : run.bpm;
+            setRun({ ...run, done: { accs, next: x.passes ? settleLoop(run.bpm, reached) : finishRun(accs, run.bpm) } });
           }} />
         {run.done && <>
           <div className="small">{run.done.next > run.bpm ? `Good. Next time: ${run.done.next} bpm.` : run.done.next < run.bpm ? `Next time a little slower: ${run.done.next} bpm.` : `Next time: ${run.done.next} bpm.`}</div>
