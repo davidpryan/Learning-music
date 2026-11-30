@@ -50,6 +50,16 @@ export const READING: Lesson[] = [
     s('Third: scan for patterns. Repeated bars, scales, the highest and lowest notes.', { staff: 'G4 B4 D5 B4 G4 B4 D5 B4 A4 C5 E5 C5 G4/4', key: 'G', play: true }),
     s('Fourth: find the hardest spot, usually a fast rhythm or an accidental, and hear it in your head. Then set your tempo by that spot, not by the easy bars.', undefined, tr('R3', { level: 6 })),
   ], [u('R3', 'Level 6: melody over left-hand chords', { level: 6 }), u('R4', 'Level 6 pieces', { piece: 'random', level: 6 }), u('R1', 'Tap sixteenths and syncopation', { level: 6, bars: 4 })]),
+  // added later (late): placed at level 6, where melody over left-hand chords starts. It opens Accompany levels 1 and 2;
+  // levels 3 and 4 come with R.9, and every level is open in Practice.
+  L('R.10', 'reading', 6, 'Left-hand patterns from chord symbols', [
+    s('A chord symbol names a chord: C is C major, Am is A minor, G7 is G with a 7th added. It lasts until the next symbol.', { staff: 'E4:C D4 C4 D4 E4 E4 E4/2 D4:G7 D4 D4/2 E4:C G4 G4/2', play: true }),
+    s('The easiest left hand: the root of each chord, held for the bar. Then add the fifth above it.', { staff: 'E4:C D4 C4 D4 D4:G D4 D4/2', bass: 'C3/4 [G2 D3]/4', play: true }),
+    s('Block chords: the whole chord, kept close to your hand. G7 leaves out its 5th so your fingers hardly move.', { staff: 'E4:C D4 C4 D4 D4:G7 D4 D4/2', bass: '[C3 E3 G3]/2 [C3 E3 G3]/2 [B2 F3 G3]/2 [B2 F3 G3]/2', play: true }),
+    s('Broken chords spread the notes out. Root and fifth in turn, or in 3/4 a waltz: root on beat 1, chord on 2 and 3.', { staff: 'G4/1.5:C A4/0.5 G4 E4/3', bass: 'C3 [E3 G3] [E3 G3] C3 [E3 G3] [E3 G3]', time: [3, 4], play: true }),
+    s('Alberti bass rocks through the chord: low, high, middle, high. Mozart used it everywhere.', { staff: 'E4:C E4 F4 G4 G4:G7 F4 E4 D4', bass: 'C3/0.5 G3/0.5 E3/0.5 G3/0.5 C3/0.5 G3/0.5 E3/0.5 G3/0.5 B2/0.5 G3/0.5 F3/0.5 G3/0.5 B2/0.5 G3/0.5 F3/0.5 G3/0.5', play: true }),
+    s('Start with the pattern written out. Once your hand knows it, read only the symbols.', undefined, tr('R10', { level: 1 })),
+  ], [u('R10', 'Accompany: root notes', { level: 1 }), u('R10', 'Accompany: fifths and block chords', { level: 2 })], { late: true }),
   L('R.8', 'reading', 7, 'Chords as shapes', [
     s('A chord on the staff is a shape, and each shape has one feel under the hand. A root-position triad is a snowman: three notes stacked on lines or on spaces.', { staff: '[C4 E4 G4]/4 [F4 A4 C5]/4', play: true }),
     s('An inverted triad has a gap. If the gap is at the top, it is first inversion; if the gap is at the bottom, second inversion.', { staff: '[E4 G4 C5]/4 [G4 C5 E5]/4', play: true }),
@@ -61,15 +71,7 @@ export const READING: Lesson[] = [
     s('The simplest way to play one: melody in the right hand, and in the left hand the root of each chord, held until the next symbol.', { staff: 'E4:C G4 G4/2 F4:F A4 A4/2', bass: 'C3/4 F3/4', play: true }),
     s('Next step: play the full triad in the left hand. A symbol stays in force until a new one appears.', { staff: 'E4:C G4 G4/2 F4:F A4 A4/2', bass: '[C3 E3 G3]/4 [F3 A3 C4]/4', play: true }),
     s('Reading for fun often means exactly this: a songbook, a melody and a few chords. Try the melody first, then the chords.', undefined, tr('R5', { part: 'melody', bars: 8 })),
-  ], [u('R5', 'Lead sheet: melody', { part: 'melody', bars: 8 }), u('R5', 'Lead sheet: chords', { part: 'chords', bars: 8 })], { needs: ['5.5'] }),
-  L('R.10', 'reading', 8, 'Left-hand patterns from chord symbols', [
-    s('A chord symbol names a chord: C is C major, Am is A minor, G7 is G with a 7th added. It lasts until the next symbol.', { staff: 'E4:C D4 C4 D4 E4 E4 E4/2 D4:G7 D4 D4/2 E4:C G4 G4/2', play: true }),
-    s('The easiest left hand: the root of each chord, held for the bar. Then add the fifth above it.', { staff: 'E4:C D4 C4 D4 D4:G D4 D4/2', bass: 'C3/4 [G2 D3]/4', play: true }),
-    s('Block chords: the whole chord, kept close to your hand. G7 leaves out its 5th so your fingers hardly move.', { staff: 'E4:C D4 C4 D4 D4:G7 D4 D4/2', bass: '[C3 E3 G3]/2 [C3 E3 G3]/2 [B2 F3 G3]/2 [B2 F3 G3]/2', play: true }),
-    s('Broken chords spread the notes out. Root and fifth in turn, or in 3/4 a waltz: root on beat 1, chord on 2 and 3.', { staff: 'G4/1.5:C A4/0.5 G4 E4/3', bass: 'C3 [E3 G3] [E3 G3] C3 [E3 G3] [E3 G3]', time: [3, 4], play: true }),
-    s('Alberti bass rocks through the chord: low, high, middle, high. Mozart used it everywhere.', { staff: 'E4:C E4 F4 G4 G4:G7 F4 E4 D4', bass: 'C3/0.5 G3/0.5 E3/0.5 G3/0.5 C3/0.5 G3/0.5 E3/0.5 G3/0.5 B2/0.5 G3/0.5 F3/0.5 G3/0.5 B2/0.5 G3/0.5 F3/0.5 G3/0.5', play: true }),
-    s('Start with the pattern written out. Once your hand knows it, read only the symbols.', undefined, tr('R10', { level: 1 })),
-  ], [u('R10', 'Accompany: root notes', { level: 1 }), u('R10', 'Accompany: fifths and block chords', { level: 2 }), u('R10', 'Accompany: broken chords and waltz', { level: 3 }), u('R10', 'Accompany from chord symbols', { level: 4 })], { late: true }),
+  ], [u('R5', 'Lead sheet: melody', { part: 'melody', bars: 8 }), u('R5', 'Lead sheet: chords', { part: 'chords', bars: 8 }), u('R10', 'Accompany: broken chords and waltz', { level: 3 }), u('R10', 'Accompany from chord symbols', { level: 4 })], { needs: ['5.5'] }),
 ];
 
 export const EAR: Lesson[] = [
@@ -99,6 +101,14 @@ export const EAR: Lesson[] = [
     s('Played together, consonant intervals sound smooth and dissonant ones grind. Use that as a second clue.', undefined, tr('E4', { ivs: ['M2', 'M3', 'P4', 'P5', 'P8'], mode: 'asc' })),
     s('String a few degrees together and you have a melody. Listen, sing it back in your head, then play it.', undefined, tr('E7', { keys: ['C'], len: 3, leap: 2 })),
   ], [u('E4', 'Rising major and perfect intervals', { ivs: ['M2', 'M3', 'P4', 'P5', 'P8'], mode: 'asc' }), u('E4', 'All intervals, rising', { ivs: ['m2', 'M2', 'm3', 'M3', 'P4', 'A4', 'P5', 'm6', 'M6', 'm7', 'M7', 'P8'], mode: 'asc' }), u('E4', 'All intervals, any direction', { ivs: ['m2', 'M2', 'm3', 'M3', 'P4', 'A4', 'P5', 'm6', 'M6', 'm7', 'M7', 'P8'], mode: 'mix' }), u('E7', 'Three-note melodies', { keys: ['C', 'G', 'F'], len: 3, leap: 2 })], { needs: ['4.2'] }),
+  // added later (late): placed at level 4, next to short melodies. It opens Tunes by ear levels 1 and 2; levels 3 and 4
+  // come with E.8, and every level is open in Practice.
+  L('E.9', 'ear', 4, 'Tunes by ear, a phrase at a time', [
+    s('Tunes are built from short phrases, often four to eight notes. Learn a tune one phrase at a time.', { sound: 'E4 D4 C4 D4 E4 E4 E4/2', label: 'Mary Had a Little Lamb, first phrase' }),
+    s('Find the first note. Then follow the shape: up or down, a step or a leap, the same note again.'),
+    s('Sing the phrase before you play it. If a note goes wrong, sing up to it from the first note.'),
+    s('Try one now. You are told the first note at the start.', undefined, tr('E11', { level: 1 })),
+  ], [u('E11', 'Tune openings, first note given', { level: 1 }), u('E11', 'Longer phrases, first note given', { level: 2, part: 'any' })], { late: true }),
   L('E.5', 'ear', 5, 'Major and minor chord colour', [
     s('Chords have colour. A major triad sounds bright and open; a minor triad sounds darker and more inward. Only one note differs.', { sound: '[C4 E4 G4]/3 [C4 Eb4 G4]/3', label: 'Major, then minor' }),
     s('To check, listen for the middle note and sing it. In a major chord it sits a major third above the root; in minor it is a half step lower.'),
@@ -122,11 +132,5 @@ export const EAR: Lesson[] = [
     s('Step two: work out the melody as scale degrees, a phrase at a time. Sing a phrase, then find it. Most melodies move by step and repeat themselves.', { sound: 'E4 E4 F4 G4 G4 F4 E4 D4 C4/2', label: 'Degrees 3 3 4 5 5 4 3 2 1' }),
     s('Step three: follow the bass to find the chords. Expect I, IV, V and vi; between them they cover most songs.', { sound: '[C3 C4 E4 G4]/2 [G2 B3 D4 G4]/2 [A2 A3 C4 E4]/2 [F2 A3 C4 F4]/2', label: 'I – V – vi – IV' }),
     s('Step four: check. Play melody and chords together. If something clashes, that note or chord is the one to revisit.', undefined, tr('E9', { keys: ['C', 'G'], pool: ['I', 'IV', 'V', 'vi'], len: 4, style: 'band' })),
-  ], [u('E9', 'Four-chord songs, band sound', { keys: MAJ5, pool: ['I', 'ii', 'IV', 'V', 'vi'], len: 4, style: 'band' }), u('E9', 'Longer progressions', { keys: MAJ5, pool: ['I', 'ii', 'iii', 'IV', 'V', 'vi'], len: 6, style: 'band' }), u('E9', 'Secondary and borrowed chords', { keys: ['C', 'G', 'F'], pool: ['I', 'IV', 'V', 'vi', 'V7/V', 'V7/vi', '♭VII', '♭VI', 'iv'], len: 4 }), u('E7', 'Eight-note melodies', { keys: MAJ5, len: 8, leap: 4 }), u('E3', 'Chromatic notes', { keys: ['C', 'G', 'F'], degs: [0, 1, 2, 3, 4, 5, 6], chrom: true })]),
-  L('E.9', 'ear', 8, 'Tunes by ear, a phrase at a time', [
-    s('Tunes are built from short phrases, often four to eight notes. Learn a tune one phrase at a time.', { sound: 'E4 D4 C4 D4 E4 E4 E4/2', label: 'Mary Had a Little Lamb, first phrase' }),
-    s('Find the first note. Then follow the shape: up or down, a step or a leap, the same note again.'),
-    s('Sing the phrase before you play it. If a note goes wrong, sing up to it from the first note.'),
-    s('Try one now. You are told the first note at the start.', undefined, tr('E11', { level: 1 })),
-  ], [u('E11', 'Tune openings, first note given', { level: 1 }), u('E11', 'Longer phrases, first note given', { level: 2, part: 'any' }), u('E11', 'Whole phrases, key given', { level: 3, part: 'any' }), u('E11', 'Tunes in any key', { level: 4, part: 'any' })], { late: true }),
+  ], [u('E9', 'Four-chord songs, band sound', { keys: MAJ5, pool: ['I', 'ii', 'IV', 'V', 'vi'], len: 4, style: 'band' }), u('E9', 'Longer progressions', { keys: MAJ5, pool: ['I', 'ii', 'iii', 'IV', 'V', 'vi'], len: 6, style: 'band' }), u('E9', 'Secondary and borrowed chords', { keys: ['C', 'G', 'F'], pool: ['I', 'IV', 'V', 'vi', 'V7/V', 'V7/vi', '♭VII', '♭VI', 'iv'], len: 4 }), u('E7', 'Eight-note melodies', { keys: MAJ5, len: 8, leap: 4 }), u('E3', 'Chromatic notes', { keys: ['C', 'G', 'F'], degs: [0, 1, 2, 3, 4, 5, 6], chrom: true }), u('E11', 'Whole phrases, key given', { level: 3, part: 'any' }), u('E11', 'Tunes in any key', { level: 4, part: 'any' })]),
 ];

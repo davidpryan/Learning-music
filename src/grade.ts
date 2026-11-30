@@ -111,3 +111,22 @@ export function keptGoing(expected: { t: number; bar: number }[], played: number
   ok.forEach((k, i) => { if (!k && (i === 0 || ok[i - 1])) { lost++; if (ok[i + 1]) rejoined++; } });
   return { bars: bars.length, kept: ok.filter(Boolean).length, gapBeats: Math.round(worst * 10) / 10, rejoined, lost };
 }
+
+/**
+ * Rhythm of a phrase played back by ear, note by note. The player may pick their own speed, so the beat is fitted to
+ * their playing first (least squares, first note as the anchor, held to between 2/3 and 2 times the beat heard), then
+ * each note is judged with the same per-note windows as everywhere else.
+ */
+export function gradeByEar(beats: number[], times: number[], beatMs: number): RhythmResult & { beatMs: number; inTime: number } {
+  const b = beats.map((x) => x - beats[0]), t = times.map((x) => x - times[0]);
+  let num = 0, den = 0; b.forEach((x, i) => { num += x * (t[i] ?? 0); den += x * x; });
+  const k = Math.min(beatMs * 2, Math.max(beatMs / 1.5, den > 0 ? num / den : beatMs));
+  const r = gradeRhythm(b.map((x) => x * k), t, tolMs(k));
+  return { ...r, beatMs: k, inTime: r.marks.filter((m) => m === 'ok').length };
+}
+/** "Rhythm: 7 of 8 notes in time, a little early": the rhythm next to the notes. */
+export function byEarText(r: { marks: Mark[]; inTime: number }): string {
+  const early = r.marks.filter((m) => m === 'early').length, late = r.marks.filter((m) => m === 'late').length;
+  const lean = early + late === 0 ? '' : early > late * 2 ? ', some notes early' : late > early * 2 ? ', some notes late' : ', some early, some late';
+  return `Rhythm: ${r.inTime} of ${r.marks.length} notes in time${lean}`;
+}

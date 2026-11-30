@@ -38,7 +38,8 @@ export function levelUnlocked(s: State, t: Track, level: number): boolean {
 }
 export type LessonStatus = 'locked' | 'available' | 'passed' | 'mastered';
 export function lessonStatus(s: State, l: Lesson): LessonStatus {
-  if (s.lessons[l.id]?.passedAt) { const sk = skillsOf(l.id); return sk.length && sk.every((k) => s.skills[k.id]?.status === 'mastered') ? 'mastered' : 'passed'; }
+  // only the skills the lesson opened for this learner: a skill added to a lesson after it was passed does not take its mastery away
+  if (s.lessons[l.id]?.passedAt) { const sk = skillsOf(l.id).filter((k) => s.skills[k.id]); return sk.length && sk.every((k) => s.skills[k.id].status === 'mastered') ? 'mastered' : 'passed'; }
   const tl = trackLessons(l.track), pv = prevInChain(tl, l);
   const prevOk = !pv || !!s.lessons[pv.id]?.passedAt;
   const needsOk = (l.needs ?? []).every((n) => s.lessons[n]?.passedAt);

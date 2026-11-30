@@ -225,7 +225,8 @@ export function leftHand(k: Key, skel: number[], time: [number, number], style: 
   const bl = barBeats(time), out: PNote[] = [], t0 = tonicDeg(k) - 7;
   const P = (d: number, raise = false) => degPitch(k, d, raise);
   // the three primary chords as close voicings around the tonic below middle C (degree offsets from t0)
-  const voice = (deg: number): number[] => (deg === 0 ? [0, 2, 4] : deg === 3 ? [0, 3, 5] : deg === 4 ? [-1, 3, 4] : deg === 5 ? [-2, 0, 2] : [deg, deg + 2, deg + 4]);
+  // degree 7 is only used by minor-key lead sheets, as the major chord on the lowered 7th: root position, just below the tonic
+  const voice = (deg: number): number[] => (deg === 0 ? [0, 2, 4] : deg === 3 ? [0, 3, 5] : deg === 4 ? [-1, 3, 4] : deg === 5 ? [-2, 0, 2] : deg === 6 ? [-1, 1, 3] : [deg, deg + 2, deg + 4]);
   const rootOf = (deg: number) => (deg <= 2 ? deg : deg - 7);
   skel.forEach((deg, b) => {
     const raise = deg === 4, last = b === skel.length - 1;
