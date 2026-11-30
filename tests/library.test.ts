@@ -22,10 +22,26 @@ function keyPcs(name: string): Set<number> {
 }
 
 describe('piece library', () => {
-  it('has a good number of pieces at every level from 2 up, and unique ids', () => {
-    expect(LIBRARY.length).toBeGreaterThanOrEqual(100);
+  it('has at least eight pieces at every level, a good share in minor keys, and unique ids', () => {
+    expect(LIBRARY.length).toBeGreaterThanOrEqual(150);
     expect(new Set(LIBRARY.map((p) => p.id)).size).toBe(LIBRARY.length);
-    for (const lv of [2, 4, 5, 6, 7, 8]) expect(LIBRARY.filter((p) => p.level === lv).length, `level ${lv}`).toBeGreaterThan(0);
+    for (let lv = 1; lv <= 8; lv++) expect(LIBRARY.filter((p) => p.level === lv).length, `level ${lv}`).toBeGreaterThanOrEqual(8);
+    expect(LIBRARY.filter((p) => mkKey(p.passage.key).minor).length, 'minor-key pieces').toBeGreaterThanOrEqual(15);
+    // minor keys turn up before the last levels too
+    expect(LIBRARY.filter((p) => mkKey(p.passage.key).minor && p.level >= 4 && p.level <= 7).length, 'minor-key pieces at levels 4-7').toBeGreaterThanOrEqual(15);
+  });
+
+  it('keeps level 1 in the first hand position and level 3 within reach of one hand', () => {
+    for (const p of LIBRARY.filter((x) => x.level === 1)) {
+      expect(p.passage.time, p.id).toEqual([4, 4]);
+      expect(p.passage.staves.length, p.id).toBe(1);
+      const st = p.passage.staves[0], lo = st.clef === 'bass' ? 48 : 60;
+      for (const n of st.notes) {
+        expect([1, 2, 4].includes(n.d) || n.rest, `${p.id}: only quarter, half and whole notes`).toBe(true);
+        for (const x of n.p) { expect(midi(x), `${p.id}: C position`).toBeGreaterThanOrEqual(lo); expect(midi(x), `${p.id}: C position`).toBeLessThanOrEqual(lo + 7); }
+      }
+    }
+    for (const p of LIBRARY.filter((x) => x.level === 3)) expect(p.passage.staves.length, p.id).toBe(1);
   });
 
   it('keeps every original piece under its old id, so saved progress still matches', () => {

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Write src/content/library-pd.ts from the converted Mutopia sources and the table below.
-Usage: gen.py <dir of converted .json files> <output .ts>   (see convert.sh)"""
+Usage: gen.py <dir of converted .json files> <output .ts>   (see convert.sh; pieces ly2txt.py cannot read go through ly2midi.sh and mid2txt.py into library-memory.ts)"""
 import json, sys
 OUT = sys.argv[1].rstrip('/') + '/'
 BASE = 'https://github.com/MutopiaProject/MutopiaProject/tree/master/ftp/'
