@@ -272,3 +272,21 @@ table.simple { width: 100%; border-collapse: collapse; font-size: 14px; } table.
 .fc-text { font-size: 22px; font-weight: 700; line-height: 1.25; } .fc-score { max-width: 260px; width: 100%; margin: 0 auto; }
 .pads { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .pads .tappad { min-height: 150px; }
+/* Just play: the piece library */
+.lib-search { min-height: 46px; border: 2px solid var(--rule); border-radius: 10px; padding: 8px 12px; background: var(--paper); color: var(--ink); width: 100%; }
+.lib-filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 520px) { .lib-filters { grid-template-columns: 1fr 1fr; } }
+.lib-filters select { min-height: 42px; padding: 6px 8px; }
+.lib-row { display: flex; align-items: center; gap: 4px; border-bottom: 2px solid var(--sand); }
+.lib-row .node { border-bottom: 0; min-width: 0; }
+.lib-row .node .ico { background: var(--hue); color: var(--on-hue); font-size: 14px; }
+.lib-title { overflow-wrap: anywhere; }
+.lib-star { color: var(--soft); flex: 0 0 auto; }
+.lib-star.on { color: var(--hue-deep); }
+/* narrow and short (iPhone SE and similar): keep the tempo row and Start on screen */
+@media (max-width: 400px) and (max-height: 720px) {
+  .dock .perf-status .row { gap: 6px; }
+  .dock .perf-status .chip.accent { padding: 3px 6px; }
+  .dock .perf-status .btn.sm { padding: 0 10px; }
+  .dock .perf-status > .btn.big { padding: 6px 10px; font-size: 16px; }
+}
