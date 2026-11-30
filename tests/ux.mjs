@@ -109,7 +109,7 @@ await clickText('', '.shell:not([hidden]) .topbar .iconbtn'); await sleep(400); 
 const seeded = await page.evaluate(async () => { const { EX, exParams } = await import('/src/exercises.ts'); const { mulberry } = await import('/src/music.ts'); const g = await import('/src/games/games.tsx'); const d = g.dailyChallenge(); const a = EX.T10.gen(exParams('T10'), mulberry(d.seed)).prompt, b = EX.T10.gen(exParams('T10'), mulberry(d.seed)).prompt; return { same: a === b, id: d.id }; });
 check('the daily challenge is seeded from the date', seeded.same, JSON.stringify(seeded));
 await page.evaluate(async () => { const { saveStars } = await import('/src/sched.ts'); saveStars('runner:0', 2); saveStars('road:1', 3); saveStars('echo:0', 1); }); await sleep(200);
-check('the Play screen totals stars for every game', await has('★ 2/9') && await has('★ 3/15') && await has('★ 1/3'), await text());
+check('the Play screen totals stars for every game', await has('★ 2/9') && await has('★ 3/15') && await has('★ 1/9'), await text());
 await clickText('Echo', '.node'); await clickText('Start'); await sleep(300); await answer(true); await sleep(1000); await answer(true); await sleep(1000); await answer(true); await sleep(1000); await answer(false); await sleep(1800);
 check('Echo ends with stars for the longest melody', await has('Echo over') && await has('4 notes echoed') && (await page.evaluate(() => document.querySelectorAll('.shell:not([hidden]) main .stars span:not(.off)').length)) === 1, await text());
 await clickText('Done'); await sleep(400);
